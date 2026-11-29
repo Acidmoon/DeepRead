@@ -1,6 +1,6 @@
 # DeepRead 通过 GitHub Releases 做应用内更新
 
-当前版本仍是 **0.2.3 / versionCode 8**。这次提交只实现检查与安装能力，**不会自动打 tag、创建 Release 或上传 APK**。第一次对外更新时，请先把 `app/build.gradle.kts` 里的 versionCode / versionName 递增后再构建。
+当前版本为 **0.2.4 / versionCode 9**。正式更新通过已发布的 GitHub Release（唯一 APK + `update.json`）分发。可用本地 gitignored 的 `key.properties` 签名后构建，再用 `gh` 发布；请勿把密钥提交进 git 或写入仓库 Secrets，除非另行明确要求。
 
 ## 和商店渠道的区别
 
@@ -74,7 +74,5 @@ python3 tools/update/generate_update_manifest.py \
 
 ## 尚未完成
 
-- 尚未提供正式签名密钥，因此还不能生成可对外分发的更新包。
-- 本次不会创建 tag、Release 或上传 APK。
 - 真机上的下载、未知来源授权和系统安装界面尚未验收。
-- 已用 debug 签名安装的包，换正式证书后不能覆盖升级。
+- 已用旧调试签名安装的包，换正式证书后不能覆盖升级，需先卸载再安装。
