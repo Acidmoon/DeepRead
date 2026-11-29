@@ -74,6 +74,7 @@ import com.vibecoding.reader.domain.model.Book
 import com.vibecoding.reader.domain.model.BookFolder
 import com.vibecoding.reader.domain.model.BookFormat
 import com.vibecoding.reader.domain.model.ShelfItem
+import com.vibecoding.reader.domain.reader.StatusOverlayVisibility
 import com.vibecoding.reader.ui.common.AppBottomStatusBar
 import java.io.File
 
@@ -326,7 +327,10 @@ fun BookshelfScreen(
             }
 
             // 独立文件夹页：底部状态浮层（首页嵌入时由 HomeScreen 统一画）
-            if (!embeddedInHome) {
+            // 导入遮罩出现时隐藏，避免与进度提示重叠
+            if (!embeddedInHome &&
+                StatusOverlayVisibility.visibleOnShelfHome(importing = ui.isImporting)
+            ) {
                 AppBottomStatusBar(
                     progressPercent = null,
                     onBackground = MaterialTheme.colorScheme.surface,

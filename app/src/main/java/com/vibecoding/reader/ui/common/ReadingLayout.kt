@@ -30,7 +30,7 @@ object ReadingLayout {
 /**
  * 阅读正文底部安全 inset。
  *
- * @param includeStatusOverlay 是否为底部状态浮层预留高度；与设置 [showStatusOverlay] 同步
+ * @param includeStatusOverlay 是否为底部状态浮层预留高度；须与浮层实际可见性同步
  */
 @Composable
 fun rememberReadingBottomSafeInset(includeStatusOverlay: Boolean = true): Dp {

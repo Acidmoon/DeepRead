@@ -1,0 +1,65 @@
+package com.vibecoding.reader.domain.reader
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class StatusOverlayVisibilityTest {
+
+    @Test
+    fun reader_showsOnlyDuringImmersiveReading() {
+        assertTrue(
+            StatusOverlayVisibility.visibleInReader(
+                settingEnabled = true,
+                chromeVisible = false,
+                overlaySheetVisible = false
+            )
+        )
+    }
+
+    @Test
+    fun reader_hidesWhenSettingDisabled() {
+        assertFalse(
+            StatusOverlayVisibility.visibleInReader(
+                settingEnabled = false,
+                chromeVisible = false,
+                overlaySheetVisible = false
+            )
+        )
+    }
+
+    @Test
+    fun reader_hidesWhenCenterTapChromeIsShown() {
+        assertFalse(
+            StatusOverlayVisibility.visibleInReader(
+                settingEnabled = true,
+                chromeVisible = true,
+                overlaySheetVisible = false
+            )
+        )
+    }
+
+    @Test
+    fun reader_hidesWhenTocBookmarksSettingsOrOtherSheetsOpen() {
+        assertFalse(
+            StatusOverlayVisibility.visibleInReader(
+                settingEnabled = true,
+                chromeVisible = false,
+                overlaySheetVisible = true
+            )
+        )
+        assertFalse(
+            StatusOverlayVisibility.visibleInReader(
+                settingEnabled = true,
+                chromeVisible = true,
+                overlaySheetVisible = true
+            )
+        )
+    }
+
+    @Test
+    fun shelfHome_showsUnlessImportOverlayIsUp() {
+        assertTrue(StatusOverlayVisibility.visibleOnShelfHome(importing = false))
+        assertFalse(StatusOverlayVisibility.visibleOnShelfHome(importing = true))
+    }
+}

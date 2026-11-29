@@ -85,6 +85,7 @@ import com.vibecoding.reader.domain.model.TocKind
 import com.vibecoding.reader.domain.reader.ReadingProgress
 import com.vibecoding.reader.domain.reader.ScreenDim
 import com.vibecoding.reader.domain.reader.StatusOverlayTitle
+import com.vibecoding.reader.domain.reader.StatusOverlayVisibility
 import com.vibecoding.reader.domain.search.TextSearch
 import com.vibecoding.reader.ui.common.AppBottomStatusBar
 import com.vibecoding.reader.ui.common.rememberReadingBottomSafeInset
@@ -187,8 +188,12 @@ fun ReaderScreen(
             else -> Color(settings.backgroundColor)
         }
     }
-    // 正文底边安全区：浮层可见时避开状态浮层；隐藏时只留系统导航
-    val showStatusOverlay = settings.showStatusOverlay
+    // 正文底边安全区与浮层实际可见性同步：唤起菜单/弹层时不留状态栏占位
+    val showStatusOverlay = StatusOverlayVisibility.visibleInReader(
+        settingEnabled = settings.showStatusOverlay,
+        chromeVisible = showChrome,
+        overlaySheetVisible = sheetKind != null
+    )
     val bottomSafeInset = rememberReadingBottomSafeInset(includeStatusOverlay = showStatusOverlay)
     val pauseAutoTurn = showChrome || sheetKind != null
 
@@ -440,7 +445,7 @@ fun ReaderScreen(
                 }
             }
 
-            // 状态浮层 zIndex 低于菜单；可设置隐藏；长按快捷关闭
+            // 仅在沉浸阅读时显示；唤起菜单或弹层时隐藏，避免与底栏重叠
             if (showStatusOverlay) {
                 AppBottomStatusBar(
                     progressPercent = if (readingReady) currentProgress else null,

@@ -44,6 +44,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibecoding.reader.di.AppContainer
 import com.vibecoding.reader.domain.model.Book
 import com.vibecoding.reader.domain.model.BookFolder
+import com.vibecoding.reader.domain.reader.StatusOverlayVisibility
 import com.vibecoding.reader.ui.bookshelf.BookshelfScreen
 import com.vibecoding.reader.ui.bookshelf.shelfGridCells
 import com.vibecoding.reader.ui.bookshelf.BookshelfViewModel
@@ -79,6 +80,7 @@ fun HomeScreen(
         )
     )
     val recent by recentVm.recentBooks.collectAsStateWithLifecycle()
+    val shelfUi by shelfVm.ui.collectAsStateWithLifecycle()
     var moreMenu by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -159,11 +161,13 @@ fun HomeScreen(
                     )
                 }
             }
-            AppBottomStatusBar(
-                progressPercent = null,
-                onBackground = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
+            if (StatusOverlayVisibility.visibleOnShelfHome(importing = shelfUi.isImporting)) {
+                AppBottomStatusBar(
+                    progressPercent = null,
+                    onBackground = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
         }
     }
 }
