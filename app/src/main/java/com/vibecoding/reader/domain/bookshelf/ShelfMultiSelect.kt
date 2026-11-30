@@ -30,7 +30,10 @@ data class ShelfMoveTarget(
 object ShelfMultiSelect {
 
     fun enter(bookId: String): ShelfMultiSelectState =
-        ShelfMultiSelectState(active = true, selectedIds = setOf(bookId))
+        enterWith(setOf(bookId))
+
+    fun enterWith(ids: Set<String>): ShelfMultiSelectState =
+        ShelfMultiSelectState(active = true, selectedIds = ids)
 
     fun toggle(state: ShelfMultiSelectState, bookId: String): ShelfMultiSelectState {
         if (!state.active) return enter(bookId)

@@ -125,6 +125,19 @@ class BookshelfViewModel(
         _selection.value = ShelfMultiSelect.enter(bookId)
     }
 
+    /** 拖选过程中整体替换当前选中集合，并确保进入多选。 */
+    fun applySelection(ids: Set<String>) {
+        val available = shelfItems.value
+            .filterIsInstance<ShelfItem.BookItem>()
+            .map { it.book.id }
+            .toSet()
+        val next = ids.intersect(available)
+        _selection.update { state ->
+            val base = if (state.active) state else ShelfMultiSelect.enterWith(emptySet())
+            ShelfMultiSelect.setSelected(base, next)
+        }
+    }
+
     fun toggleSelection(bookId: String) {
         _selection.update { ShelfMultiSelect.toggle(it, bookId) }
     }

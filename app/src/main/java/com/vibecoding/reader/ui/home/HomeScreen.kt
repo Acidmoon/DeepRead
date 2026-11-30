@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -53,11 +54,16 @@ import com.vibecoding.reader.di.AppContainer
 import com.vibecoding.reader.domain.bookshelf.ShelfMovePick
 import com.vibecoding.reader.domain.bookshelf.ShelfMoveTarget
 import com.vibecoding.reader.domain.bookshelf.BookCollection
+import com.vibecoding.reader.domain.bookshelf.ShelfDragSelect
 import com.vibecoding.reader.domain.model.Book
 import com.vibecoding.reader.domain.model.BookFolder
 import com.vibecoding.reader.domain.model.ShelfItem
 import com.vibecoding.reader.domain.reader.StatusOverlayVisibility
 import com.vibecoding.reader.ui.bookshelf.BookshelfScreen
+import com.vibecoding.reader.ui.bookshelf.ShelfDragAutoScroll
+import com.vibecoding.reader.ui.bookshelf.rememberShelfDragSessionState
+import com.vibecoding.reader.ui.bookshelf.shelfGridColumnCount
+import com.vibecoding.reader.ui.bookshelf.shelfGridSelectGestures
 import com.vibecoding.reader.ui.bookshelf.DeleteBooksConfirmDialog
 import com.vibecoding.reader.ui.bookshelf.FolderNameDialog
 import com.vibecoding.reader.ui.bookshelf.MoveConfirmDialog
@@ -121,6 +127,7 @@ fun HomeScreen(
         shelfVm.resolveBooks(selection.selectedIds)
     }
     val selecting = selection.active
+    var dragSelectActive by remember { mutableStateOf(false) }
     val pickingMove = movePick.active
     val existingFolderIds = rootFolders.map { it.id }.toSet()
 
@@ -258,7 +265,7 @@ fun HomeScreen(
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
-                userScrollEnabled = !selecting && !pickingMove,
+                userScrollEnabled = !selecting && !pickingMove && !dragSelectActive,
                 beyondViewportPageCount = 1
             ) { page ->
                 when (page) {
@@ -268,7 +275,8 @@ fun HomeScreen(
                         selectedIds = recentSelection.selectedIds,
                         onOpenBook = onOpenBook,
                         onToggleSelect = recentVm::toggleSelection,
-                        onEnterSelect = recentVm::enterMultiSelect,
+                        onApplySelection = recentVm::applySelection,
+                        onDragSelectActive = { dragSelectActive = it },
                         onGoShelf = {
                             scope.launch { pagerState.animateScrollToPage(1) }
                         }
@@ -279,7 +287,8 @@ fun HomeScreen(
                         onOpenFolder = onOpenFolder,
                         rootFolders = rootFolders,
                         embeddedInHome = true,
-                        movePickViewModel = movePickViewModel
+                        movePickViewModel = movePickViewModel,
+                        onDragSelectActive = { dragSelectActive = it }
                     )
                 }
             }
@@ -398,7 +407,8 @@ private fun RecentReadingContent(
     selectedIds: Set<String>,
     onOpenBook: (String) -> Unit,
     onToggleSelect: (String) -> Unit,
-    onEnterSelect: (String) -> Unit,
+    onApplySelection: (Set<String>) -> Unit,
+    onDragSelectActive: (Boolean) -> Unit,
     onGoShelf: () -> Unit
 ) {
     if (books.isEmpty()) {
@@ -427,8 +437,23 @@ private fun RecentReadingContent(
             TextButton(onClick = onGoShelf) { Text("去我的书架") }
         }
     } else {
+        val gridState = rememberLazyGridState()
+        val columnCount = shelfGridColumnCount()
+        val dragSession = rememberShelfDragSessionState()
+        val dragCards = remember(books) {
+            books.map { ShelfDragSelect.Card(it.id, selectable = true) }
+        }
+        ShelfDragAutoScroll(
+            session = dragSession,
+            gridState = gridState,
+            columnCount = columnCount,
+            cards = dragCards,
+            bottomInset = if (selectionActive) 96.dp else 0.dp,
+            onSelectionChange = onApplySelection
+        )
         LazyVerticalGrid(
             columns = shelfGridCells(),
+            state = gridState,
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
@@ -437,19 +462,34 @@ private fun RecentReadingContent(
             ),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .shelfGridSelectGestures(
+                    enabled = true,
+                    gridState = gridState,
+                    columnCount = columnCount,
+                    cards = dragCards,
+                    selectedIds = selectedIds,
+                    selectionActive = selectionActive,
+                    session = dragSession,
+                    onTap = { index ->
+                        val book = books.getOrNull(index)
+                        if (book != null) {
+                            if (selectionActive) onToggleSelect(book.id) else onOpenBook(book.id)
+                        }
+                    },
+                    onSelectionChange = onApplySelection,
+                    onDragActive = onDragSelectActive
+                )
         ) {
             items(books, key = { it.id }) { book ->
                 ShelfBookCard(
                     book = book,
                     selected = book.id in selectedIds,
                     selectionMode = selectionActive,
-                    onClick = {
-                        if (selectionActive) onToggleSelect(book.id) else onOpenBook(book.id)
-                    },
-                    onLongClick = {
-                        if (selectionActive) onToggleSelect(book.id) else onEnterSelect(book.id)
-                    }
+                    gesturesEnabled = false,
+                    onClick = {},
+                    onLongClick = {}
                 )
             }
         }

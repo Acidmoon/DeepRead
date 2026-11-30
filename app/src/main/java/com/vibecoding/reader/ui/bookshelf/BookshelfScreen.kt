@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalConfiguration
@@ -76,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vibecoding.reader.data.import.CoverGenerator
 import com.vibecoding.reader.domain.bookshelf.BookCollection
+import com.vibecoding.reader.domain.bookshelf.ShelfDragSelect
 import com.vibecoding.reader.domain.bookshelf.ShelfMovePick
 import com.vibecoding.reader.domain.bookshelf.ShelfMoveTarget
 import com.vibecoding.reader.domain.model.Book
@@ -107,7 +109,9 @@ fun BookshelfScreen(
     rootFolders: List<BookFolder> = emptyList(),
     /** 嵌入首页 Tab 时：根书架不显示独立顶栏（由首页 Tab 顶栏替代） */
     embeddedInHome: Boolean = false,
-    movePickViewModel: ShelfMovePickViewModel
+    movePickViewModel: ShelfMovePickViewModel,
+    /** 拖选进行中：首页应关掉左右滑切 Tab，避免误切。 */
+    onDragSelectActive: (Boolean) -> Unit = {}
 ) {
     val shelfItems by viewModel.shelfItems.collectAsStateWithLifecycle()
     val isShelfEmpty by viewModel.isShelfEmpty.collectAsStateWithLifecycle()
@@ -329,22 +333,80 @@ fun BookshelfScreen(
                             )
                         }
                     } else {
+                val gridState = rememberLazyGridState()
+                val columnCount = shelfGridColumnCount()
+                val dragSession = rememberShelfDragSessionState()
+                val dragCards = remember(shelfItems) {
+                    shelfItems.map { item ->
+                        when (item) {
+                            is ShelfItem.Folder ->
+                                ShelfDragSelect.Card("f-${item.folder.id}", selectable = false)
+                            is ShelfItem.BookItem ->
+                                ShelfDragSelect.Card(item.book.id, selectable = true)
+                        }
+                    }
+                }
+                val gridBottomPadding = when {
+                    pickingMove || selection.active -> 96.dp
+                    embeddedInHome -> 40.dp
+                    else -> 16.dp
+                }
+                val cardGestures = pickingMove
+                ShelfDragAutoScroll(
+                    session = dragSession,
+                    gridState = gridState,
+                    columnCount = columnCount,
+                    cards = dragCards,
+                    bottomInset = if (pickingMove || selection.active) 96.dp else 0.dp,
+                    onSelectionChange = viewModel::applySelection
+                )
                 LazyVerticalGrid(
                     columns = shelfGridCells(),
+                    state = gridState,
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
                         top = 16.dp,
                         // 嵌入首页时给底部状态浮层留一点滚动余量
-                        bottom = when {
-                            pickingMove || selection.active -> 96.dp
-                            embeddedInHome -> 40.dp
-                            else -> 16.dp
-                        }
+                        bottom = gridBottomPadding
                     ),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .shelfGridSelectGestures(
+                            enabled = !pickingMove && !ui.isImporting,
+                            gridState = gridState,
+                            columnCount = columnCount,
+                            cards = dragCards,
+                            selectedIds = selection.selectedIds,
+                            selectionActive = selection.active,
+                            session = dragSession,
+                            onTap = { index ->
+                                when (val item = shelfItems.getOrNull(index)) {
+                                    is ShelfItem.Folder -> when {
+                                        pickingMove -> proposeMove(
+                                            ShelfMoveTarget(item.folder.id, item.folder.name)
+                                        )
+                                        !selection.active -> onOpenFolder(item.folder.id)
+                                    }
+                                    is ShelfItem.BookItem -> when {
+                                        pickingMove -> { }
+                                        selection.active -> viewModel.toggleSelection(item.book.id)
+                                        else -> onOpenBook(item.book.id)
+                                    }
+                                    null -> { }
+                                }
+                            },
+                            onLongPressTap = { index ->
+                                val item = shelfItems.getOrNull(index)
+                                if (item is ShelfItem.Folder && !pickingMove && !selection.active) {
+                                    pendingFolderAction = item.folder
+                                }
+                            },
+                            onSelectionChange = viewModel::applySelection,
+                            onDragActive = onDragSelectActive
+                        )
                 ) {
                     items(
                         shelfItems,
@@ -359,6 +421,7 @@ fun BookshelfScreen(
                             is ShelfItem.Folder -> {
                                 FolderCard(
                                     item = item,
+                                    gesturesEnabled = cardGestures,
                                     onClick = {
                                         when {
                                             pickingMove -> proposeMove(
@@ -379,6 +442,7 @@ fun BookshelfScreen(
                                     book = item.book,
                                     selected = item.book.id in selection.selectedIds,
                                     selectionMode = selection.active,
+                                    gesturesEnabled = cardGestures,
                                     onClick = {
                                         when {
                                             pickingMove -> { }
@@ -624,11 +688,13 @@ private fun EmptyBookshelf(
  * 手机约 3 列，大屏/平板 5–8 列。
  */
 @Composable
-fun shelfGridCells(): GridCells {
+fun shelfGridColumnCount(): Int {
     val widthDp = LocalConfiguration.current.screenWidthDp
-    val count = (widthDp / 140).coerceIn(3, 8)
-    return GridCells.Fixed(count)
+    return (widthDp / 140).coerceIn(3, 8)
 }
+
+@Composable
+fun shelfGridCells(): GridCells = GridCells.Fixed(shelfGridColumnCount())
 
 /** 书籍与文件夹卡片共用的封面比例、底部信息区高度，保证同一网格行视觉等高。 */
 internal const val ShelfCardCoverAspect = 0.72f
@@ -662,12 +728,19 @@ private fun ShelfCardFooter(
 private fun FolderCard(
     item: ShelfItem.Folder,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: () -> Unit,
+    gesturesEnabled: Boolean = true
 ) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            .then(
+                if (gesturesEnabled) {
+                    Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                } else {
+                    Modifier
+                }
+            ),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         shape = RoundedCornerShape(16.dp)
     ) {
@@ -804,7 +877,8 @@ fun ShelfBookCard(
     selected: Boolean = false,
     selectionMode: Boolean = false,
     onMove: () -> Unit = {},
-    showMove: Boolean = false
+    showMove: Boolean = false,
+    gesturesEnabled: Boolean = true
 ) {
     val bookDir = remember(book.localPath) { CoverGenerator.bookDirOf(book.localPath) }
     val coverFile = remember(book.coverPath, bookDir) {
@@ -838,7 +912,13 @@ fun ShelfBookCard(
                     Modifier
                 }
             )
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            .then(
+                if (gesturesEnabled) {
+                    Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                } else {
+                    Modifier
+                }
+            ),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         shape = RoundedCornerShape(16.dp)
     ) {

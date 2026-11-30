@@ -37,6 +37,15 @@ class RecentViewModel(
         _selection.value = ShelfMultiSelect.enter(bookId)
     }
 
+    fun applySelection(ids: Set<String>) {
+        val available = recentBooks.value.map { it.id }.toSet()
+        val next = ids.intersect(available)
+        _selection.update { state ->
+            val base = if (state.active) state else ShelfMultiSelect.enterWith(emptySet())
+            ShelfMultiSelect.setSelected(base, next)
+        }
+    }
+
     fun toggleSelection(bookId: String) {
         _selection.update { ShelfMultiSelect.toggle(it, bookId) }
     }
