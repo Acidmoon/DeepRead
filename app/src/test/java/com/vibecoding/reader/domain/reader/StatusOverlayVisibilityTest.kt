@@ -84,4 +84,15 @@ class StatusOverlayVisibilityTest {
             )
         )
     }
+
+    @Test
+    fun shelfHome_hidesWhilePickingMoveTarget() {
+        assertFalse(
+            StatusOverlayVisibility.visibleOnShelfHome(
+                importing = false,
+                multiSelecting = false,
+                pickingMoveTarget = true
+            )
+        )
+    }
 }

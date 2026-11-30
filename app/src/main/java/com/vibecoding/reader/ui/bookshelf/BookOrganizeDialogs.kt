@@ -1,6 +1,5 @@
 package com.vibecoding.reader.ui.bookshelf
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -13,9 +12,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import com.vibecoding.reader.domain.bookshelf.ShelfMultiSelect
+import com.vibecoding.reader.domain.bookshelf.ShelfMovePick
+import com.vibecoding.reader.domain.bookshelf.ShelfMovePickState
 import com.vibecoding.reader.domain.model.Book
-import com.vibecoding.reader.domain.model.BookFolder
 
 @Composable
 fun FolderNameDialog(
@@ -50,35 +49,25 @@ fun FolderNameDialog(
 }
 
 @Composable
-fun MoveBooksDialog(
-    books: List<Book>,
-    folders: List<BookFolder>,
-    currentFolderId: String?,
+fun MoveConfirmDialog(
+    state: ShelfMovePickState,
     onDismiss: () -> Unit,
-    onMove: (String?) -> Unit
+    onConfirm: () -> Unit
 ) {
-    if (books.isEmpty()) return
-    val title = if (books.size == 1) "移动「${books.first().title}」" else "移动 ${books.size} 本"
-    val targets = remember(books, folders, currentFolderId) {
-        ShelfMultiSelect.moveTargets(folders, books, currentFolderId)
-    }
+    val message = ShelfMovePick.confirmMessage(state) ?: return
+    val targetName = state.pendingTarget?.label ?: return
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column {
-                if (targets.isEmpty()) {
-                    Text("暂无文件夹，请先在根书架新建。")
-                } else {
-                    targets.forEach { target ->
-                        TextButton(onClick = { onMove(target.folderId) }) {
-                            Text(target.label)
-                        }
-                    }
-                }
-            }
+        title = {
+            Text(
+                if (state.pendingTarget?.folderId == null) "确定要移到根书架"
+                else "确定要移入「$targetName」"
+            )
         },
-        confirmButton = {},
+        text = { Text(message, style = MaterialTheme.typography.bodyMedium) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text("确定") }
+        },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("取消") }
         }

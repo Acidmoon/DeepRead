@@ -35,6 +35,7 @@ import androidx.navigation.navArgument
 import com.vibecoding.reader.domain.reader.ExternalOpenIntent
 import com.vibecoding.reader.ui.bookshelf.BookshelfScreen
 import com.vibecoding.reader.ui.bookshelf.BookshelfViewModel
+import com.vibecoding.reader.ui.bookshelf.ShelfMovePickViewModel
 import com.vibecoding.reader.ui.common.HideSystemStatusBar
 import com.vibecoding.reader.ui.common.applyImmersiveStatusBarHidden
 import com.vibecoding.reader.ui.home.HomeScreen
@@ -96,6 +97,7 @@ private fun ReaderNavHost(app: ReaderApp) {
     val navController = rememberNavController()
     val container = app.container
     val context = LocalContext.current
+    val movePickViewModel: ShelfMovePickViewModel = viewModel()
     val folders by container.folderRepository.observeFolders()
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val pendingUri by container.externalOpen.pendingUri.collectAsStateWithLifecycle()
@@ -127,7 +129,8 @@ private fun ReaderNavHost(app: ReaderApp) {
                     container = container,
                     rootFolders = folders,
                     onOpenBook = { id -> navController.navigate("reader/$id") },
-                    onOpenFolder = { id -> navController.navigate("folder/$id") }
+                    onOpenFolder = { id -> navController.navigate("folder/$id") },
+                    movePickViewModel = movePickViewModel
                 )
             }
             composable(
@@ -151,7 +154,8 @@ private fun ReaderNavHost(app: ReaderApp) {
                     onOpenFolder = { },
                     onBackFromFolder = { navController.popBackStack() },
                     rootFolders = folders,
-                    embeddedInHome = false
+                    embeddedInHome = false,
+                    movePickViewModel = movePickViewModel
                 )
             }
             composable(

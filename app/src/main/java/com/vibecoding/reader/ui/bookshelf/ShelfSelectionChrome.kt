@@ -165,3 +165,43 @@ private fun RowScope.ActionItem(
         }
     }
 }
+
+@Composable
+fun ShelfMovePickBottomBar(
+    canOfferRoot: Boolean,
+    onPickRoot: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        tonalElevation = 3.dp,
+        shadowElevation = 6.dp,
+        color = MaterialTheme.colorScheme.surface
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onCancel) { Text("取消") }
+            Text(
+                text = "请选择目标文件夹",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 8.dp),
+                textAlign = TextAlign.Center,
+                maxLines = 1
+            )
+            TextButton(onClick = onPickRoot, enabled = canOfferRoot) {
+                Text("移到根书架")
+            }
+        }
+    }
+}
+

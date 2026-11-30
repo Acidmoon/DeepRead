@@ -75,6 +75,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vibecoding.reader.data.import.CoverGenerator
+import com.vibecoding.reader.domain.bookshelf.ShelfMovePick
+import com.vibecoding.reader.domain.bookshelf.ShelfMoveTarget
 import com.vibecoding.reader.domain.model.Book
 import com.vibecoding.reader.domain.model.BookFolder
 import com.vibecoding.reader.domain.model.BookFormat
@@ -103,13 +105,15 @@ fun BookshelfScreen(
     onBackFromFolder: (() -> Unit)? = null,
     rootFolders: List<BookFolder> = emptyList(),
     /** 嵌入首页 Tab 时：根书架不显示独立顶栏（由首页 Tab 顶栏替代） */
-    embeddedInHome: Boolean = false
+    embeddedInHome: Boolean = false,
+    movePickViewModel: ShelfMovePickViewModel
 ) {
     val shelfItems by viewModel.shelfItems.collectAsStateWithLifecycle()
     val isShelfEmpty by viewModel.isShelfEmpty.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val selection by viewModel.selection.collectAsStateWithLifecycle()
+    val movePick by movePickViewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -118,7 +122,6 @@ fun BookshelfScreen(
     var showCreateFolder by remember { mutableStateOf(false) }
     var renameFolder by remember { mutableStateOf<BookFolder?>(null) }
     var renameBook by remember { mutableStateOf<Book?>(null) }
-    var moveBooks by remember { mutableStateOf<List<Book>?>(null) }
     var pickingCoverFor by remember { mutableStateOf<Book?>(null) }
     var fabMenu by remember { mutableStateOf(false) }
 
@@ -157,14 +160,47 @@ fun BookshelfScreen(
         (item as? ShelfItem.BookItem)?.book?.id
     }
     val selectedBooks = viewModel.resolveBooks(selection.selectedIds)
+    val existingFolderIds = rootFolders.map { it.id }.toSet()
+    val pickingMove = movePick.active
 
-    BackHandler(enabled = selection.active) {
-        viewModel.exitMultiSelect()
+    fun handleBack() {
+        when {
+            movePick.confirming -> movePickViewModel.cancelConfirm()
+            movePick.active -> movePickViewModel.exit()
+            selection.active -> viewModel.exitMultiSelect()
+        }
+    }
+
+    fun proposeMove(target: ShelfMoveTarget) {
+        movePickViewModel.propose(target, existingFolderIds)?.let { reason ->
+            scope.launch { snackbar.showSnackbar(reason) }
+        }
+    }
+
+    fun startMovePick(books: List<Book>) {
+        if (books.isEmpty()) return
+        movePickViewModel.begin(books)
+        if (inFolder) onBackFromFolder?.invoke()
+    }
+
+    BackHandler(enabled = !embeddedInHome && (movePick.active || selection.active)) {
+        handleBack()
     }
 
     Scaffold(
         topBar = {
-            if (selection.active && !embeddedInHome) {
+            if (pickingMove && !embeddedInHome) {
+                TopAppBar(
+                    title = {
+                        Text("选择目标文件夹", fontWeight = FontWeight.SemiBold)
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = { movePickViewModel.exit() }) {
+                            Icon(Icons.Filled.Close, contentDescription = "取消移动")
+                        }
+                    }
+                )
+            } else if (selection.active && !embeddedInHome) {
                 ShelfSelectionTopBar(
                     state = selection,
                     visibleBookIds = visibleBookIds,
@@ -202,7 +238,7 @@ fun BookshelfScreen(
             }
         },
         floatingActionButton = {
-            if (!selection.active) Box {
+            if (!selection.active && !pickingMove) Box {
                 FloatingActionButton(onClick = { fabMenu = true }) {
                     Icon(Icons.Default.Add, contentDescription = "添加")
                 }
@@ -298,7 +334,7 @@ fun BookshelfScreen(
                         top = 16.dp,
                         // 嵌入首页时给底部状态浮层留一点滚动余量
                         bottom = when {
-                            selection.active -> 96.dp
+                            pickingMove || selection.active -> 96.dp
                             embeddedInHome -> 40.dp
                             else -> 16.dp
                         }
@@ -321,10 +357,17 @@ fun BookshelfScreen(
                                 FolderCard(
                                     item = item,
                                     onClick = {
-                                        if (!selection.active) onOpenFolder(item.folder.id)
+                                        when {
+                                            pickingMove -> proposeMove(
+                                                ShelfMoveTarget(item.folder.id, item.folder.name)
+                                            )
+                                            !selection.active -> onOpenFolder(item.folder.id)
+                                        }
                                     },
                                     onLongClick = {
-                                        if (!selection.active) pendingFolderAction = item.folder
+                                        if (!pickingMove && !selection.active) {
+                                            pendingFolderAction = item.folder
+                                        }
                                     }
                                 )
                             }
@@ -334,17 +377,17 @@ fun BookshelfScreen(
                                     selected = item.book.id in selection.selectedIds,
                                     selectionMode = selection.active,
                                     onClick = {
-                                        if (selection.active) {
-                                            viewModel.toggleSelection(item.book.id)
-                                        } else {
-                                            onOpenBook(item.book.id)
+                                        when {
+                                            pickingMove -> { }
+                                            selection.active -> viewModel.toggleSelection(item.book.id)
+                                            else -> onOpenBook(item.book.id)
                                         }
                                     },
                                     onLongClick = {
-                                        if (selection.active) {
-                                            viewModel.toggleSelection(item.book.id)
-                                        } else {
-                                            viewModel.enterMultiSelect(item.book.id)
+                                        when {
+                                            pickingMove -> { }
+                                            selection.active -> viewModel.toggleSelection(item.book.id)
+                                            else -> viewModel.enterMultiSelect(item.book.id)
                                         }
                                     }
                                 )
@@ -376,8 +419,15 @@ fun BookshelfScreen(
                 }
             }
 
-            // 独立文件夹页：多选底栏取代状态浮层；首页嵌入时由 HomeScreen 统一画
-            if (!embeddedInHome && selection.active) {
+            // 独立文件夹页：多选 / 点选移动目标底栏取代状态浮层；首页嵌入时由 HomeScreen 统一画
+            if (!embeddedInHome && pickingMove) {
+                ShelfMovePickBottomBar(
+                    canOfferRoot = ShelfMovePick.canOfferRoot(movePick.books),
+                    onPickRoot = { proposeMove(ShelfMoveTarget(null, ShelfMovePick.ROOT_LABEL)) },
+                    onCancel = { movePickViewModel.exit() },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            } else if (!embeddedInHome && selection.active) {
                 ShelfActionBottomBar(
                     state = selection,
                     onRename = {
@@ -390,7 +440,7 @@ fun BookshelfScreen(
                         }
                     },
                     onDelete = { pendingDeleteBooks = selectedBooks },
-                    onMove = { moveBooks = selectedBooks },
+                    onMove = { startMovePick(selectedBooks) },
                     onDisabledAction = { message ->
                         scope.launch { snackbar.showSnackbar(message) }
                     },
@@ -399,7 +449,8 @@ fun BookshelfScreen(
             } else if (!embeddedInHome &&
                 StatusOverlayVisibility.visibleOnShelfHome(
                     importing = ui.isImporting,
-                    multiSelecting = selection.active
+                    multiSelecting = selection.active,
+                    pickingMoveTarget = pickingMove
                 )
             ) {
                 AppBottomStatusBar(
@@ -486,15 +537,17 @@ fun BookshelfScreen(
         )
     }
 
-    moveBooks?.let { books ->
-        MoveBooksDialog(
-            books = books,
-            folders = rootFolders,
-            currentFolderId = ui.currentFolderId,
-            onDismiss = { moveBooks = null },
-            onMove = { targetId ->
-                viewModel.moveBooks(books, targetId)
-                moveBooks = null
+    if (!embeddedInHome && movePick.confirming) {
+        MoveConfirmDialog(
+            state = movePick,
+            onDismiss = { movePickViewModel.cancelConfirm() },
+            onConfirm = {
+                val target = movePick.pendingTarget
+                val books = movePick.books
+                if (target != null && books.isNotEmpty()) {
+                    viewModel.moveBooks(books, target.folderId)
+                }
+                movePickViewModel.exit()
             }
         )
     }
@@ -548,6 +601,33 @@ fun shelfGridCells(): GridCells {
     return GridCells.Fixed(count)
 }
 
+/** 书籍与文件夹卡片共用的封面比例、底部信息区高度，保证同一网格行视觉等高。 */
+internal const val ShelfCardCoverAspect = 0.72f
+internal val ShelfCardFooterHeight = 80.dp
+
+@Composable
+private fun ShelfCardFooter(
+    title: String,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(ShelfCardFooterHeight)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Text(
+            title,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium
+        )
+        Spacer(Modifier.height(6.dp))
+        content()
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FolderCard(
@@ -566,7 +646,7 @@ private fun FolderCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(0.72f)
+                    .aspectRatio(ShelfCardCoverAspect)
                     .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
                     .background(
                         Brush.linearGradient(
@@ -579,6 +659,7 @@ private fun FolderCard(
                 if (covers.isNotEmpty()) {
                     FolderCoverCollage(
                         paths = covers,
+                        revision = item.folder.updatedAt,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(12.dp)
@@ -605,15 +686,7 @@ private fun FolderCard(
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
-            Column(modifier = Modifier.padding(12.dp)) {
-                Text(
-                    item.folder.name,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium
-                )
-                Spacer(Modifier.height(4.dp))
+            ShelfCardFooter(title = item.folder.name) {
                 Text(
                     "${item.bookCount} 本",
                     style = MaterialTheme.typography.labelSmall,
@@ -627,9 +700,12 @@ private fun FolderCard(
 @Composable
 private fun FolderCoverCollage(
     paths: List<String>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    revision: Long = 0L
 ) {
-    val bitmaps = paths.take(4).mapNotNull { p -> rememberDecodedCover(p, maxEdge = 240) }
+    val bitmaps = paths.take(4).mapNotNull { p ->
+        rememberDecodedCover(p, maxEdge = 240, revision = revision)
+    }
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
@@ -714,7 +790,10 @@ fun ShelfBookCard(
     val excerpt = remember(book.id, bookDir, book.coverPath) {
         CoverGenerator.loadExcerpt(bookDir)
     }
-    val coverBitmap = rememberDecodedCover(coverFile?.absolutePath)
+    val coverBitmap = rememberDecodedCover(
+        path = coverFile?.absolutePath,
+        revision = book.updatedAt
+    )
 
     Card(
         modifier = Modifier
@@ -738,7 +817,7 @@ fun ShelfBookCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(0.72f)
+                    .aspectRatio(ShelfCardCoverAspect)
                     .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
             ) {
                 when {
@@ -816,15 +895,7 @@ fun ShelfBookCard(
                 }
             }
 
-            Column(modifier = Modifier.padding(12.dp)) {
-                Text(
-                    book.title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium
-                )
-                Spacer(Modifier.height(8.dp))
+            ShelfCardFooter(title = book.title) {
                 LinearProgressIndicator(
                     progress = { book.progressPercent.coerceIn(0f, 1f) },
                     modifier = Modifier

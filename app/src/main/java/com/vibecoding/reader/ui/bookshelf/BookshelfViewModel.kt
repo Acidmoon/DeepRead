@@ -321,7 +321,9 @@ class BookshelfViewModel(
         viewModelScope.launch {
             runCatching {
                 bookImporter.setCustomCover(book, imageUri)
-            }.onSuccess {
+            }.onSuccess { updated ->
+                updated.coverPath?.let { CoverBitmapCache.evictPath(it) }
+                book.coverPath?.let { if (it != updated.coverPath) CoverBitmapCache.evictPath(it) }
                 _ui.update { it.copy(message = "已更新封面") }
             }.onFailure { e ->
                 _ui.update { it.copy(message = e.message ?: "设置封面失败") }

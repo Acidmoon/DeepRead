@@ -20,6 +20,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenu
@@ -34,6 +35,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibecoding.reader.di.AppContainer
+import com.vibecoding.reader.domain.bookshelf.ShelfMovePick
+import com.vibecoding.reader.domain.bookshelf.ShelfMoveTarget
 import com.vibecoding.reader.domain.model.Book
 import com.vibecoding.reader.domain.model.BookFolder
 import com.vibecoding.reader.domain.model.ShelfItem
@@ -55,8 +59,10 @@ import com.vibecoding.reader.domain.reader.StatusOverlayVisibility
 import com.vibecoding.reader.ui.bookshelf.BookshelfScreen
 import com.vibecoding.reader.ui.bookshelf.DeleteBooksConfirmDialog
 import com.vibecoding.reader.ui.bookshelf.FolderNameDialog
-import com.vibecoding.reader.ui.bookshelf.MoveBooksDialog
+import com.vibecoding.reader.ui.bookshelf.MoveConfirmDialog
 import com.vibecoding.reader.ui.bookshelf.ShelfActionBottomBar
+import com.vibecoding.reader.ui.bookshelf.ShelfMovePickBottomBar
+import com.vibecoding.reader.ui.bookshelf.ShelfMovePickViewModel
 import com.vibecoding.reader.ui.bookshelf.ShelfSelectionTopBar
 import com.vibecoding.reader.ui.bookshelf.shelfGridCells
 import com.vibecoding.reader.ui.bookshelf.BookshelfViewModel
@@ -71,7 +77,8 @@ fun HomeScreen(
     container: AppContainer,
     rootFolders: List<BookFolder>,
     onOpenBook: (String) -> Unit,
-    onOpenFolder: (String) -> Unit
+    onOpenFolder: (String) -> Unit,
+    movePickViewModel: ShelfMovePickViewModel
 ) {
     val tabs = listOf("最近阅读", "我的书架")
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
@@ -97,6 +104,7 @@ fun HomeScreen(
     val shelfItems by shelfVm.shelfItems.collectAsStateWithLifecycle()
     val recentSelection by recentVm.selection.collectAsStateWithLifecycle()
     val shelfSelection by shelfVm.selection.collectAsStateWithLifecycle()
+    val movePick by movePickViewModel.state.collectAsStateWithLifecycle()
     var moreMenu by remember { mutableStateOf(false) }
 
     val onRecentTab = pagerState.currentPage == 0
@@ -112,10 +120,11 @@ fun HomeScreen(
         shelfVm.resolveBooks(selection.selectedIds)
     }
     val selecting = selection.active
+    val pickingMove = movePick.active
+    val existingFolderIds = rootFolders.map { it.id }.toSet()
 
     var pendingDeleteBooks by remember { mutableStateOf<List<Book>?>(null) }
     var renameBook by remember { mutableStateOf<Book?>(null) }
-    var moveBooks by remember { mutableStateOf<List<Book>?>(null) }
     var pickingCoverFor by remember { mutableStateOf<Book?>(null) }
 
     val coverPicker = rememberLauncherForActivityResult(
@@ -132,7 +141,32 @@ fun HomeScreen(
         if (onRecentTab) recentVm.exitMultiSelect() else shelfVm.exitMultiSelect()
     }
 
-    BackHandler(enabled = selecting) { exitSelection() }
+    fun handleBack() {
+        when {
+            movePick.confirming -> movePickViewModel.cancelConfirm()
+            movePick.active -> movePickViewModel.exit()
+            else -> exitSelection()
+        }
+    }
+
+    fun proposeMove(target: ShelfMoveTarget) {
+        movePickViewModel.propose(target, existingFolderIds)?.let { reason ->
+            scope.launch { snackbar.showSnackbar(reason) }
+        }
+    }
+
+    fun startMovePick(books: List<Book>) {
+        if (books.isEmpty()) return
+        movePickViewModel.begin(books)
+    }
+
+    BackHandler(enabled = pickingMove || selecting) { handleBack() }
+
+    LaunchedEffect(pickingMove) {
+        if (pickingMove && pagerState.currentPage != 1) {
+            pagerState.scrollToPage(1)
+        }
+    }
 
     LaunchedEffect(shelfUi.message) {
         shelfUi.message?.let {
@@ -143,7 +177,16 @@ fun HomeScreen(
 
     Scaffold(
         topBar = {
-            if (selecting) {
+            if (pickingMove) {
+                TopAppBar(
+                    title = { Text("选择目标文件夹", fontWeight = FontWeight.SemiBold) },
+                    navigationIcon = {
+                        IconButton(onClick = { movePickViewModel.exit() }) {
+                            Icon(Icons.Filled.Close, contentDescription = "取消移动")
+                        }
+                    }
+                )
+            } else if (selecting) {
                 ShelfSelectionTopBar(
                     state = selection,
                     visibleBookIds = visibleBooks.map { it.id },
@@ -212,7 +255,7 @@ fun HomeScreen(
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
-                userScrollEnabled = !selecting,
+                userScrollEnabled = !selecting && !pickingMove,
                 beyondViewportPageCount = 1
             ) { page ->
                 when (page) {
@@ -232,11 +275,19 @@ fun HomeScreen(
                         onOpenBook = onOpenBook,
                         onOpenFolder = onOpenFolder,
                         rootFolders = rootFolders,
-                        embeddedInHome = true
+                        embeddedInHome = true,
+                        movePickViewModel = movePickViewModel
                     )
                 }
             }
-            if (selecting) {
+            if (pickingMove) {
+                ShelfMovePickBottomBar(
+                    canOfferRoot = ShelfMovePick.canOfferRoot(movePick.books),
+                    onPickRoot = { proposeMove(ShelfMoveTarget(null, ShelfMovePick.ROOT_LABEL)) },
+                    onCancel = { movePickViewModel.exit() },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            } else if (selecting) {
                 ShelfActionBottomBar(
                     state = selection,
                     onRename = {
@@ -249,7 +300,7 @@ fun HomeScreen(
                         }
                     },
                     onDelete = { pendingDeleteBooks = selectedBooks },
-                    onMove = { moveBooks = selectedBooks },
+                    onMove = { startMovePick(selectedBooks) },
                     onDisabledAction = { message ->
                         scope.launch { snackbar.showSnackbar(message) }
                     },
@@ -257,7 +308,8 @@ fun HomeScreen(
                 )
             } else if (StatusOverlayVisibility.visibleOnShelfHome(
                     importing = shelfUi.isImporting,
-                    multiSelecting = selecting
+                    multiSelecting = selecting,
+                    pickingMoveTarget = pickingMove
                 )
             ) {
                 AppBottomStatusBar(
@@ -293,16 +345,18 @@ fun HomeScreen(
         )
     }
 
-    moveBooks?.let { books ->
-        MoveBooksDialog(
-            books = books,
-            folders = rootFolders,
-            currentFolderId = if (onRecentTab) null else shelfUi.currentFolderId,
-            onDismiss = { moveBooks = null },
-            onMove = { targetId ->
-                shelfVm.moveBooks(books, targetId)
-                if (onRecentTab) recentVm.exitMultiSelect()
-                moveBooks = null
+    if (movePick.confirming) {
+        MoveConfirmDialog(
+            state = movePick,
+            onDismiss = { movePickViewModel.cancelConfirm() },
+            onConfirm = {
+                val target = movePick.pendingTarget
+                val books = movePick.books
+                if (target != null && books.isNotEmpty()) {
+                    shelfVm.moveBooks(books, target.folderId)
+                    recentVm.exitMultiSelect()
+                }
+                movePickViewModel.exit()
             }
         )
     }

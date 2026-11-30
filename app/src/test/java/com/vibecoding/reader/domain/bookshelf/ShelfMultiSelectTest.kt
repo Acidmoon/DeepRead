@@ -145,3 +145,86 @@ class ShelfMultiSelectTest {
         assertEquals(listOf(ShelfMoveTarget("folder-a", "A")), targets)
     }
 }
+
+class ShelfMovePickTest {
+
+    private fun book(id: String, folderId: String? = null, title: String = "book-$id") = Book(
+        id = id,
+        title = title,
+        format = BookFormat.TXT,
+        localPath = "/books/$id/file.txt",
+        addedAt = 1L,
+        folderId = folderId
+    )
+
+    @Test
+    fun beginStaysOnShelfUntilTargetChosen() {
+        val state = ShelfMovePick.begin(listOf(book("a")))
+        assertTrue(state.active)
+        assertTrue(state.picking)
+        assertFalse(state.confirming)
+        assertNull(state.pendingTarget)
+    }
+
+    @Test
+    fun proposingFolderAsksForConfirmAndDoesNotMoveYet() {
+        val started = ShelfMovePick.begin(listOf(book("a")))
+        val result = ShelfMovePick.propose(
+            started,
+            ShelfMoveTarget("folder-a", "小说"),
+            existingFolderIds = setOf("folder-a")
+        )
+        val confirming = result as ProposeMoveResult.Confirming
+        assertTrue(confirming.state.confirming)
+        assertEquals("folder-a", confirming.state.pendingTarget?.folderId)
+        assertEquals("小说", confirming.state.pendingTarget?.label)
+        assertEquals(
+            "确定要把「book-a」移入「小说」吗？",
+            ShelfMovePick.confirmMessage(confirming.state)
+        )
+        // 取消确认后仍停留在点选，并不执行移动
+        val back = ShelfMovePick.cancelConfirm(confirming.state)
+        assertTrue(back.picking)
+        assertNull(back.pendingTarget)
+        assertEquals(listOf("a"), back.books.map { it.id })
+    }
+
+    @Test
+    fun confirmMessageNamesRootShelf() {
+        val started = ShelfMovePick.begin(listOf(book("a", folderId = "folder-a"), book("b", folderId = "folder-a")))
+        val result = ShelfMovePick.propose(
+            started,
+            ShelfMoveTarget(null, ShelfMovePick.ROOT_LABEL),
+            existingFolderIds = setOf("folder-a")
+        ) as ProposeMoveResult.Confirming
+        assertEquals("确定要把这 2 本书移到根书架吗？", ShelfMovePick.confirmMessage(result.state))
+        assertTrue(ShelfMovePick.canOfferRoot(started.books))
+    }
+
+    @Test
+    fun rejectCurrentFolderRootAndSelf() {
+        val inFolder = listOf(book("a", folderId = "folder-a"))
+        assertEquals(
+            "已在该文件夹",
+            ShelfMovePick.rejectReason("folder-a", inFolder, setOf("folder-a"))
+        )
+        assertEquals(
+            "已在根书架",
+            ShelfMovePick.rejectReason(null, listOf(book("a")), emptySet())
+        )
+        assertEquals(
+            "不能把文件夹移进自身",
+            ShelfMovePick.rejectReason("a", inFolder, setOf("folder-a"))
+        )
+        assertEquals(
+            "无法移动到该位置",
+            ShelfMovePick.rejectReason("missing", inFolder, setOf("folder-a"))
+        )
+        val rejected = ShelfMovePick.propose(
+            ShelfMovePick.begin(inFolder),
+            ShelfMoveTarget("folder-a", "A"),
+            existingFolderIds = setOf("folder-a")
+        ) as ProposeMoveResult.Rejected
+        assertEquals("已在该文件夹", rejected.reason)
+    }
+}

@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.vibecoding.reader.domain.reader.CoverCacheKey
 import com.vibecoding.reader.domain.reader.CoverDecode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -17,6 +18,7 @@ import java.io.File
 
 /**
  * 封面解码：后台线程、采样、少量内存缓存。不要在组合阶段同步 decodeFile。
+ * 缓存键包含路径、mtime、体积和 revision，覆盖写入同一文件后不会沿用旧图。
  */
 object CoverBitmapCache {
     private const val MAX_ENTRIES = 64
@@ -27,10 +29,27 @@ object CoverBitmapCache {
     }
 
     @Synchronized
-    fun decode(path: String, maxEdge: Int = CoverDecode.DEFAULT_MAX_EDGE): ImageBitmap? {
+    fun evictPath(path: String) {
+        val prefix = "$path|"
+        val stale = cache.keys.filter { it.startsWith(prefix) }
+        stale.forEach { cache.remove(it) }
+    }
+
+    @Synchronized
+    fun decode(
+        path: String,
+        maxEdge: Int = CoverDecode.DEFAULT_MAX_EDGE,
+        revision: Long = 0L
+    ): ImageBitmap? {
         val file = File(path)
         if (!file.isFile || file.length() <= 0L) return null
-        val key = "${file.absolutePath}|${file.lastModified()}|$maxEdge"
+        val key = CoverCacheKey.of(
+            path = file.absolutePath,
+            lastModified = file.lastModified(),
+            length = file.length(),
+            maxEdge = maxEdge,
+            revision = revision
+        )
         cache[key]?.let { return it.asImageBitmap() }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
@@ -46,16 +65,22 @@ object CoverBitmapCache {
 @Composable
 fun rememberDecodedCover(
     path: String?,
-    maxEdge: Int = CoverDecode.DEFAULT_MAX_EDGE
+    maxEdge: Int = CoverDecode.DEFAULT_MAX_EDGE,
+    revision: Long = 0L
 ): ImageBitmap? {
-    var image by remember(path, maxEdge) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(path, maxEdge) {
-        if (path.isNullOrBlank()) {
+    val cacheKey = if (path.isNullOrBlank()) {
+        null
+    } else {
+        CoverCacheKey.ofFile(path, maxEdge, revision)
+    }
+    var image by remember(cacheKey) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(cacheKey) {
+        if (path.isNullOrBlank() || cacheKey == null) {
             image = null
             return@LaunchedEffect
         }
         image = withContext(Dispatchers.IO) {
-            CoverBitmapCache.decode(path, maxEdge)
+            CoverBitmapCache.decode(path, maxEdge, revision)
         }
     }
     return image
