@@ -2,6 +2,8 @@ package com.vibecoding.reader.data.import
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.documentfile.provider.DocumentFile
@@ -20,11 +22,14 @@ import com.vibecoding.reader.domain.model.BookFormat
 import com.vibecoding.reader.domain.model.BookFolder
 import com.vibecoding.reader.domain.model.TocEntry
 import com.vibecoding.reader.domain.model.TocKind
+import com.vibecoding.reader.domain.reader.BookOrganize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.util.UUID
 
 class BookImporter(
@@ -306,6 +311,62 @@ class BookImporter(
         )
         bookRepository.upsert(updated)
         updated
+    }
+
+    /**
+     * 为书架条目设置自定义封面：把所选图片复制到书籍目录的 custom_cover.jpg，
+     * 并只更新 coverPath 元数据。不改、不删、不重命名源电子书文件。
+     */
+    suspend fun setCustomCover(book: Book, imageUri: Uri): Book = withContext(Dispatchers.IO) {
+        val dir = CoverGenerator.bookDirOf(book.localPath)
+            ?: error("找不到书籍目录")
+        val sourceBook = File(book.localPath)
+        val jpegBytes = context.contentResolver.openInputStream(imageUri)?.use { input ->
+            decodeAndCompressJpeg(input)
+        } ?: error("无法读取该图片")
+        val dest = CustomCover.writeToBookDir(dir, jpegBytes, protectedFile = sourceBook)
+        val updated = BookOrganize.withCover(book, dest.absolutePath)
+        bookRepository.upsert(updated)
+        updated
+    }
+
+    private fun decodeAndCompressJpeg(input: InputStream): ByteArray {
+        val buffered = input.readBytes()
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(buffered, 0, buffered.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            error("无法读取该图片")
+        }
+        val maxEdge = 1600
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, maxEdge)
+        }
+        val bitmap = BitmapFactory.decodeByteArray(buffered, 0, buffered.size, opts)
+            ?: error("无法读取该图片")
+        return try {
+            ByteArrayOutputStream().use { out ->
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) {
+                    error("无法保存封面")
+                }
+                val bytes = out.toByteArray()
+                if (bytes.isEmpty()) error("无法保存封面")
+                bytes
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun sampleSize(width: Int, height: Int, maxEdge: Int): Int {
+        var sample = 1
+        var w = width
+        var h = height
+        while (w > maxEdge || h > maxEdge) {
+            sample *= 2
+            w /= 2
+            h /= 2
+        }
+        return sample.coerceAtLeast(1)
     }
 
 

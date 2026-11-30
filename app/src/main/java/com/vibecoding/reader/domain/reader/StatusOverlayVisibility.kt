@@ -23,7 +23,10 @@ object StatusOverlayVisibility {
 
     /**
      * 书架主页或文件夹页是否显示底部状态浮层。
-     * 导入进行中的全屏遮罩视为其他界面，此时隐藏以免重叠。
+     * 导入进行中的全屏遮罩、以及长按进入的多选底栏，视为其他界面，此时隐藏以免重叠。
      */
-    fun visibleOnShelfHome(importing: Boolean): Boolean = !importing
+    fun visibleOnShelfHome(
+        importing: Boolean,
+        multiSelecting: Boolean = false
+    ): Boolean = !importing && !multiSelecting
 }

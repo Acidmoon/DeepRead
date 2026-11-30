@@ -62,4 +62,26 @@ class StatusOverlayVisibilityTest {
         assertTrue(StatusOverlayVisibility.visibleOnShelfHome(importing = false))
         assertFalse(StatusOverlayVisibility.visibleOnShelfHome(importing = true))
     }
+
+    @Test
+    fun shelfHome_hidesDuringMultiSelectSoActionBarDoesNotOverlap() {
+        assertTrue(
+            StatusOverlayVisibility.visibleOnShelfHome(
+                importing = false,
+                multiSelecting = false
+            )
+        )
+        assertFalse(
+            StatusOverlayVisibility.visibleOnShelfHome(
+                importing = false,
+                multiSelecting = true
+            )
+        )
+        assertFalse(
+            StatusOverlayVisibility.visibleOnShelfHome(
+                importing = true,
+                multiSelecting = true
+            )
+        )
+    }
 }

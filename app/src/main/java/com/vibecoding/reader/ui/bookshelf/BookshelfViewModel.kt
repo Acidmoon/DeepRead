@@ -9,6 +9,8 @@ import com.vibecoding.reader.data.import.ImportResult
 import com.vibecoding.reader.data.repo.BookRepository
 import com.vibecoding.reader.data.repo.FolderRepository
 import com.vibecoding.reader.data.repo.ShelfRepository
+import com.vibecoding.reader.domain.bookshelf.ShelfMultiSelect
+import com.vibecoding.reader.domain.bookshelf.ShelfMultiSelectState
 import com.vibecoding.reader.domain.bookshelf.ShelfSearch
 import com.vibecoding.reader.domain.model.Book
 import com.vibecoding.reader.domain.model.BookFolder
@@ -50,6 +52,9 @@ class BookshelfViewModel(
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _selection = MutableStateFlow(ShelfMultiSelectState())
+    val selection: StateFlow<ShelfMultiSelectState> = _selection.asStateFlow()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val rawShelfItems: StateFlow<List<ShelfItem>> = _folderId
@@ -102,6 +107,8 @@ class BookshelfViewModel(
 
         viewModelScope.launch {
             rawShelfItems.collect { items ->
+                val bookIds = items.filterIsInstance<ShelfItem.BookItem>().map { it.book.id }.toSet()
+                _selection.update { ShelfMultiSelect.prune(it, bookIds) }
                 items.filterIsInstance<ShelfItem.BookItem>().forEach { item ->
                     val book = item.book
                     if (coverEnsuredIds.add(book.id)) {
@@ -112,6 +119,31 @@ class BookshelfViewModel(
                 }
             }
         }
+    }
+
+    fun enterMultiSelect(bookId: String) {
+        _selection.value = ShelfMultiSelect.enter(bookId)
+    }
+
+    fun toggleSelection(bookId: String) {
+        _selection.update { ShelfMultiSelect.toggle(it, bookId) }
+    }
+
+    fun toggleSelectAllVisible() {
+        val ids = shelfItems.value.filterIsInstance<ShelfItem.BookItem>().map { it.book.id }
+        _selection.update { ShelfMultiSelect.toggleSelectAll(it, ids) }
+    }
+
+    fun exitMultiSelect() {
+        _selection.value = ShelfMultiSelect.exit()
+    }
+
+    /** 按 id 解析书籍，包含被搜索过滤掉但仍被选中的条目。 */
+    fun resolveBooks(ids: Set<String>): List<Book> {
+        if (ids.isEmpty()) return emptyList()
+        val fromRaw = rawShelfItems.value.filterIsInstance<ShelfItem.BookItem>().map { it.book }
+        val fromVisible = shelfItems.value.filterIsInstance<ShelfItem.BookItem>().map { it.book }
+        return (fromRaw + fromVisible).distinctBy { it.id }.filter { it.id in ids }
     }
 
     fun import(uris: List<Uri>) {
@@ -234,20 +266,65 @@ class BookshelfViewModel(
     }
 
     fun delete(book: Book) {
+        deleteBooks(listOf(book))
+    }
+
+    fun deleteBooks(books: List<Book>) {
+        if (books.isEmpty()) return
         viewModelScope.launch {
-            bookRepository.deleteBook(book)
-            coverEnsuredIds.remove(book.id)
-            _ui.update { it.copy(message = "已删除「${book.title}」") }
+            bookRepository.deleteBooks(books)
+            books.forEach { coverEnsuredIds.remove(it.id) }
+            _selection.value = ShelfMultiSelect.exit()
+            _ui.update {
+                it.copy(
+                    message = if (books.size == 1) "已删除「${books.first().title}」"
+                    else "已删除 ${books.size} 本"
+                )
+            }
         }
     }
 
     fun moveBookToFolder(book: Book, folderId: String?) {
+        moveBooks(listOf(book), folderId)
+    }
+
+    fun moveBooks(books: List<Book>, folderId: String?) {
+        if (books.isEmpty()) return
         viewModelScope.launch {
-            bookRepository.moveToFolder(book.id, folderId)
+            val folderIds = if (folderId == null) {
+                emptySet()
+            } else {
+                val exists = folderRepository.getFolder(folderId) != null
+                if (exists) setOf(folderId) else emptySet()
+            }
+            if (!ShelfMultiSelect.isValidMoveTarget(
+                    folderId,
+                    folderIds,
+                    books.map { it.id }.toSet()
+                )
+            ) {
+                _ui.update { it.copy(message = "无法移动到该位置") }
+                return@launch
+            }
+            bookRepository.moveBooks(books.map { it.id }, folderId)
+            folderId?.let { folderRepository.touchFolder(it) }
+            _selection.value = ShelfMultiSelect.exit()
             _ui.update {
                 it.copy(
                     message = if (folderId == null) "已移到根书架" else "已移入文件夹"
                 )
+            }
+        }
+    }
+
+    fun setBookCover(book: Book, imageUri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                bookImporter.setCustomCover(book, imageUri)
+            }.onSuccess {
+                _ui.update { it.copy(message = "已更新封面") }
+            }.onFailure { e ->
+                _ui.update { it.copy(message = e.message ?: "设置封面失败") }
             }
         }
     }

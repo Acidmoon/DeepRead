@@ -142,6 +142,21 @@ class BookRepository(
         return updated
     }
 
+    suspend fun setCoverPath(bookId: String, coverPath: String): Book? {
+        val book = getBook(bookId) ?: return null
+        val updated = BookOrganize.withCover(book, coverPath)
+        upsert(updated)
+        return updated
+    }
+
+    suspend fun deleteBooks(books: List<Book>) {
+        books.forEach { deleteBook(it) }
+    }
+
+    suspend fun moveBooks(bookIds: List<String>, folderId: String?) {
+        bookIds.forEach { moveToFolder(it, folderId) }
+    }
+
     suspend fun deleteBook(book: Book) {
         bookmarkDao.deleteByBook(book.id)
         bookDao.deleteById(book.id)

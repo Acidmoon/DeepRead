@@ -1,10 +1,12 @@
 package com.vibecoding.reader.ui.bookshelf
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,9 +31,11 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -56,6 +60,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +81,7 @@ import com.vibecoding.reader.domain.model.BookFormat
 import com.vibecoding.reader.domain.model.ShelfItem
 import com.vibecoding.reader.domain.reader.StatusOverlayVisibility
 import com.vibecoding.reader.ui.common.AppBottomStatusBar
+import kotlinx.coroutines.launch
 import java.io.File
 
 private val importMimeTypes = arrayOf(
@@ -103,14 +109,17 @@ fun BookshelfScreen(
     val isShelfEmpty by viewModel.isShelfEmpty.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val selection by viewModel.selection.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
-    var pendingDeleteBook by remember { mutableStateOf<Book?>(null) }
+    var pendingDeleteBooks by remember { mutableStateOf<List<Book>?>(null) }
     var pendingFolderAction by remember { mutableStateOf<BookFolder?>(null) }
     var showCreateFolder by remember { mutableStateOf(false) }
     var renameFolder by remember { mutableStateOf<BookFolder?>(null) }
     var renameBook by remember { mutableStateOf<Book?>(null) }
-    var moveBook by remember { mutableStateOf<Book?>(null) }
+    var moveBooks by remember { mutableStateOf<List<Book>?>(null) }
+    var pickingCoverFor by remember { mutableStateOf<Book?>(null) }
     var fabMenu by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(
@@ -123,7 +132,19 @@ fun BookshelfScreen(
         if (uri != null) viewModel.importFromTree(uri)
     }
 
+    val coverPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val book = pickingCoverFor
+        pickingCoverFor = null
+        if (uri != null && book != null) {
+            viewModel.setBookCover(book, uri)
+        }
+    }
+
     LaunchedEffect(ui.message) {
+        // 嵌入首页时由 HomeScreen 统一展示，避免提示落在不可见的书架页
+        if (embeddedInHome) return@LaunchedEffect
         ui.message?.let {
             snackbar.showSnackbar(it)
             viewModel.consumeMessage()
@@ -131,12 +152,26 @@ fun BookshelfScreen(
     }
 
     val inFolder = ui.currentFolderId != null
-
     val showTopBar = inFolder || !embeddedInHome
+    val visibleBookIds = shelfItems.mapNotNull { item ->
+        (item as? ShelfItem.BookItem)?.book?.id
+    }
+    val selectedBooks = viewModel.resolveBooks(selection.selectedIds)
+
+    BackHandler(enabled = selection.active) {
+        viewModel.exitMultiSelect()
+    }
 
     Scaffold(
         topBar = {
-            if (showTopBar) {
+            if (selection.active && !embeddedInHome) {
+                ShelfSelectionTopBar(
+                    state = selection,
+                    visibleBookIds = visibleBookIds,
+                    onExit = viewModel::exitMultiSelect,
+                    onToggleSelectAll = viewModel::toggleSelectAllVisible
+                )
+            } else if (showTopBar) {
                 TopAppBar(
                     title = {
                         Column {
@@ -167,7 +202,7 @@ fun BookshelfScreen(
             }
         },
         floatingActionButton = {
-            Box {
+            if (!selection.active) Box {
                 FloatingActionButton(onClick = { fabMenu = true }) {
                     Icon(Icons.Default.Add, contentDescription = "添加")
                 }
@@ -262,7 +297,11 @@ fun BookshelfScreen(
                         end = 16.dp,
                         top = 16.dp,
                         // 嵌入首页时给底部状态浮层留一点滚动余量
-                        bottom = if (embeddedInHome) 40.dp else 16.dp
+                        bottom = when {
+                            selection.active -> 96.dp
+                            embeddedInHome -> 40.dp
+                            else -> 16.dp
+                        }
                     ),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -281,22 +320,33 @@ fun BookshelfScreen(
                             is ShelfItem.Folder -> {
                                 FolderCard(
                                     item = item,
-                                    onClick = { onOpenFolder(item.folder.id) },
-                                    onLongClick = { pendingFolderAction = item.folder }
+                                    onClick = {
+                                        if (!selection.active) onOpenFolder(item.folder.id)
+                                    },
+                                    onLongClick = {
+                                        if (!selection.active) pendingFolderAction = item.folder
+                                    }
                                 )
                             }
                             is ShelfItem.BookItem -> {
                                 ShelfBookCard(
                                     book = item.book,
-                                    onClick = { onOpenBook(item.book.id) },
+                                    selected = item.book.id in selection.selectedIds,
+                                    selectionMode = selection.active,
+                                    onClick = {
+                                        if (selection.active) {
+                                            viewModel.toggleSelection(item.book.id)
+                                        } else {
+                                            onOpenBook(item.book.id)
+                                        }
+                                    },
                                     onLongClick = {
-                                        // 根目录长按：删除 / 移入文件夹；文件夹内：删除 / 移出
-                                        pendingDeleteBook = item.book
-                                    },
-                                    onMove = {
-                                        moveBook = item.book
-                                    },
-                                    showMove = true
+                                        if (selection.active) {
+                                            viewModel.toggleSelection(item.book.id)
+                                        } else {
+                                            viewModel.enterMultiSelect(item.book.id)
+                                        }
+                                    }
                                 )
                             }
                         }
@@ -326,10 +376,31 @@ fun BookshelfScreen(
                 }
             }
 
-            // 独立文件夹页：底部状态浮层（首页嵌入时由 HomeScreen 统一画）
-            // 导入遮罩出现时隐藏，避免与进度提示重叠
-            if (!embeddedInHome &&
-                StatusOverlayVisibility.visibleOnShelfHome(importing = ui.isImporting)
+            // 独立文件夹页：多选底栏取代状态浮层；首页嵌入时由 HomeScreen 统一画
+            if (!embeddedInHome && selection.active) {
+                ShelfActionBottomBar(
+                    state = selection,
+                    onRename = {
+                        selectedBooks.singleOrNull()?.let { renameBook = it }
+                    },
+                    onSetCover = {
+                        selectedBooks.singleOrNull()?.let { book ->
+                            pickingCoverFor = book
+                            coverPicker.launch(arrayOf("image/*"))
+                        }
+                    },
+                    onDelete = { pendingDeleteBooks = selectedBooks },
+                    onMove = { moveBooks = selectedBooks },
+                    onDisabledAction = { message ->
+                        scope.launch { snackbar.showSnackbar(message) }
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            } else if (!embeddedInHome &&
+                StatusOverlayVisibility.visibleOnShelfHome(
+                    importing = ui.isImporting,
+                    multiSelecting = selection.active
+                )
             ) {
                 AppBottomStatusBar(
                     progressPercent = null,
@@ -340,32 +411,13 @@ fun BookshelfScreen(
         }
     }
 
-    // 书籍长按：重命名 / 移动 / 删除
-    pendingDeleteBook?.let { book ->
-        AlertDialog(
-            onDismissRequest = { pendingDeleteBook = null },
-            title = { Text(book.title) },
-            text = {
-                Column {
-                    TextButton(onClick = {
-                        renameBook = book
-                        pendingDeleteBook = null
-                    }) { Text("重命名") }
-                    TextButton(onClick = {
-                        moveBook = book
-                        pendingDeleteBook = null
-                    }) { Text(if (inFolder) "移出 / 移到其他文件夹…" else "移入文件夹…") }
-                    Text("删除将清除书签与本地副本。", style = MaterialTheme.typography.bodySmall)
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.delete(book)
-                    pendingDeleteBook = null
-                }) { Text("删除") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDeleteBook = null }) { Text("取消") }
+    pendingDeleteBooks?.let { books ->
+        DeleteBooksConfirmDialog(
+            books = books,
+            onDismiss = { pendingDeleteBooks = null },
+            onConfirm = {
+                viewModel.deleteBooks(books)
+                pendingDeleteBooks = null
             }
         )
     }
@@ -434,88 +486,18 @@ fun BookshelfScreen(
         )
     }
 
-    moveBook?.let { book ->
-        MoveBookDialog(
-            book = book,
+    moveBooks?.let { books ->
+        MoveBooksDialog(
+            books = books,
             folders = rootFolders,
             currentFolderId = ui.currentFolderId,
-            onDismiss = { moveBook = null },
+            onDismiss = { moveBooks = null },
             onMove = { targetId ->
-                viewModel.moveBookToFolder(book, targetId)
-                moveBook = null
+                viewModel.moveBooks(books, targetId)
+                moveBooks = null
             }
         )
     }
-}
-
-@Composable
-private fun FolderNameDialog(
-    title: String,
-    initial: String,
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit
-) {
-    var text by remember { mutableStateOf(initial) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                singleLine = true,
-                label = { Text("名称") },
-                modifier = Modifier.fillMaxWidth()
-            )
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(text) },
-                enabled = text.isNotBlank()
-            ) { Text("确定") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        }
-    )
-}
-
-@Composable
-private fun MoveBookDialog(
-    book: Book,
-    folders: List<BookFolder>,
-    currentFolderId: String?,
-    onDismiss: () -> Unit,
-    onMove: (String?) -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("移动「${book.title}」") },
-        text = {
-            Column {
-                if (currentFolderId != null) {
-                    TextButton(onClick = { onMove(null) }) {
-                        Text("移到根书架")
-                    }
-                }
-                if (folders.isEmpty()) {
-                    Text("暂无文件夹，请先在根书架新建。")
-                } else {
-                    folders.forEach { f ->
-                        if (f.id != currentFolderId) {
-                            TextButton(onClick = { onMove(f.id) }) {
-                                Text(f.name)
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        }
-    )
 }
 
 @Composable
@@ -714,6 +696,8 @@ fun ShelfBookCard(
     book: Book,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {},
+    selected: Boolean = false,
+    selectionMode: Boolean = false,
     onMove: () -> Unit = {},
     showMove: Boolean = false
 ) {
@@ -735,6 +719,17 @@ fun ShelfBookCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (selected) {
+                    Modifier.border(
+                        2.dp,
+                        MaterialTheme.colorScheme.primary,
+                        RoundedCornerShape(16.dp)
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         shape = RoundedCornerShape(16.dp)
@@ -800,6 +795,25 @@ fun ShelfBookCard(
                         .align(Alignment.TopEnd)
                         .padding(8.dp)
                 )
+
+                if (selectionMode) {
+                    Icon(
+                        imageVector = if (selected) {
+                            Icons.Filled.CheckCircle
+                        } else {
+                            Icons.Outlined.Circle
+                        },
+                        contentDescription = if (selected) "已选中" else "未选中",
+                        tint = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            Color.White
+                        },
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp)
+                    )
+                }
             }
 
             Column(modifier = Modifier.padding(12.dp)) {

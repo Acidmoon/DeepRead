@@ -4,10 +4,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.vibecoding.reader.data.repo.BookRepository
+import com.vibecoding.reader.domain.bookshelf.ShelfMultiSelect
+import com.vibecoding.reader.domain.bookshelf.ShelfMultiSelectState
 import com.vibecoding.reader.domain.model.Book
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 class RecentViewModel(
     bookRepository: BookRepository
@@ -15,6 +21,34 @@ class RecentViewModel(
 
     val recentBooks: StateFlow<List<Book>> = bookRepository.observeRecent(6)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _selection = MutableStateFlow(ShelfMultiSelectState())
+    val selection: StateFlow<ShelfMultiSelectState> = _selection.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            recentBooks.collect { books ->
+                _selection.update { ShelfMultiSelect.prune(it, books.map { book -> book.id }.toSet()) }
+            }
+        }
+    }
+
+    fun enterMultiSelect(bookId: String) {
+        _selection.value = ShelfMultiSelect.enter(bookId)
+    }
+
+    fun toggleSelection(bookId: String) {
+        _selection.update { ShelfMultiSelect.toggle(it, bookId) }
+    }
+
+    fun toggleSelectAllVisible() {
+        val ids = recentBooks.value.map { it.id }
+        _selection.update { ShelfMultiSelect.toggleSelectAll(it, ids) }
+    }
+
+    fun exitMultiSelect() {
+        _selection.value = ShelfMultiSelect.exit()
+    }
 
     class Factory(
         private val bookRepository: BookRepository
