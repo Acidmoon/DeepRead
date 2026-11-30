@@ -1,6 +1,6 @@
 # DeepRead 通过 GitHub Releases 做应用内更新
 
-当前版本为 **0.2.5 / versionCode 10**。正式更新通过已发布的 GitHub Release（唯一 APK + `update.json`）分发。可用本地 gitignored 的 `key.properties` 签名后构建，再用 `gh` 发布；请勿把密钥提交进 git 或写入仓库 Secrets，除非另行明确要求。
+当前版本为 **0.2.6 / versionCode 11**。正式更新通过已发布的 GitHub Release（唯一 APK + `update.json`）分发。可用本地 gitignored 的 `key.properties` 签名后构建，再用 `gh` 发布；请勿把密钥提交进 git 或写入仓库 Secrets，除非另行明确要求。
 
 ## 和商店渠道的区别
 
@@ -28,10 +28,10 @@
 ```json
 {
   "schemaVersion": "1.0",
-  "versionCode": 10,
-  "versionName": "0.2.5",
+  "versionCode": 11,
+  "versionName": "0.2.6",
   "minSupportedVersionCode": 8,
-  "apkAssetName": "DeepRead-0.2.5.apk",
+  "apkAssetName": "DeepRead-0.2.6.apk",
   "sha256": "64 位小写十六进制",
   "bytes": 12345678,
   "releaseNotes": ["更新说明"],
@@ -48,9 +48,9 @@ GitHub 自 2025-06-03 起为资产提供 `digest` 字段，格式为 `sha256:<he
 
 ```bash
 python3 tools/update/generate_update_manifest.py \
-  --apk DeepRead-0.2.5.apk \
-  --version-code 10 \
-  --version-name 0.2.5 \
+  --apk DeepRead-0.2.6.apk \
+  --version-code 11 \
+  --version-name 0.2.6 \
   --min-supported-version-code 8 \
   --note "说明" \
   --published-at 2026-11-24T16:00:00+08:00 \
