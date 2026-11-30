@@ -63,6 +63,7 @@ import com.vibecoding.reader.domain.model.PageTurnMode
 import com.vibecoding.reader.domain.model.ReaderPosition
 import com.vibecoding.reader.domain.model.ReadingSettings
 import com.vibecoding.reader.domain.reader.AutoPageTurn
+import com.vibecoding.reader.domain.reader.RenderSessionGate
 import com.vibecoding.reader.domain.reader.ReadingGestures
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -76,8 +77,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.min
@@ -113,7 +112,11 @@ fun PdfReader(
     var passwordRejected by remember { mutableStateOf(false) }
 
     DisposableEffect(filePath) {
-        onDispose { engine?.close() }
+        onDispose {
+            val current = engine
+            engine = null
+            current?.close()
+        }
     }
 
     fun onEngineOpened(opened: PdfEngine) {
@@ -125,10 +128,16 @@ fun PdfReader(
     }
 
     LaunchedEffect(filePath) {
+        val previous = engine
+        engine = null
         ready = false
         error = null
         needsPassword = false
         passwordRejected = false
+        if (previous != null) {
+            withContext(Dispatchers.IO) { previous.close() }
+        }
+        if (!isActive) return@LaunchedEffect
         var result = withContext(Dispatchers.IO) { openPdfEngine(context, filePath, null) }
         // 加密且有记住的密码：先静默尝试免输入解锁
         if (result == PdfOpenResult.NeedPassword && !storedPassword.isNullOrEmpty()) {
@@ -659,7 +668,7 @@ private class AndroidPdfEngine(descriptor: ParcelFileDescriptor) : PdfEngine {
     private var pfd: ParcelFileDescriptor? = descriptor
     private var renderer: PdfRenderer? = null
     private var aspects: FloatArray = floatArrayOf()
-    private val mutex = Mutex()
+    private val session = RenderSessionGate()
     private val _aspectEpoch = MutableStateFlow(0)
     override val aspectEpoch: StateFlow<Int> = _aspectEpoch.asStateFlow()
 
@@ -672,6 +681,7 @@ private class AndroidPdfEngine(descriptor: ParcelFileDescriptor) : PdfEngine {
     override val pageCount: Int get() = renderer?.pageCount ?: 0
 
     override fun close() {
+        session.close()
         runCatching { renderer?.close() }
         runCatching { pfd?.close() }
         renderer = null
@@ -686,8 +696,8 @@ private class AndroidPdfEngine(descriptor: ParcelFileDescriptor) : PdfEngine {
     }
 
     override suspend fun ensureAspects(indices: Iterable<Int>) {
-        mutex.withLock {
-            val r = renderer ?: return
+        session.withOpen {
+            val r = renderer ?: return@withOpen
             var changed = false
             for (i in indices) {
                 if (i !in aspects.indices || !aspects[i].isNaN()) continue
@@ -703,9 +713,9 @@ private class AndroidPdfEngine(descriptor: ParcelFileDescriptor) : PdfEngine {
 
     /** 等比缩放完整落入视口（左右翻页，一页铺满屏幕可用区域）。 */
     override suspend fun renderPageFit(index: Int, targetW: Int, targetH: Int): Bitmap? =
-        mutex.withLock {
-            val r = renderer ?: return null
-            if (index !in 0 until r.pageCount) return null
+        session.withOpen {
+            val r = renderer ?: return@withOpen null
+            if (index !in 0 until r.pageCount) return@withOpen null
             r.openPage(index).use { page ->
                 val scale = min(
                     targetW.toFloat() / page.width.toFloat(),
@@ -720,9 +730,9 @@ private class AndroidPdfEngine(descriptor: ParcelFileDescriptor) : PdfEngine {
 
     /** 宽度铺满视口（上下滚动）。 */
     override suspend fun renderPageFillWidth(index: Int, targetW: Int): Bitmap? =
-        mutex.withLock {
-            val r = renderer ?: return null
-            if (index !in 0 until r.pageCount) return null
+        session.withOpen {
+            val r = renderer ?: return@withOpen null
+            if (index !in 0 until r.pageCount) return@withOpen null
             r.openPage(index).use { page ->
                 val scale = (targetW.toFloat() / page.width.toFloat()).coerceAtLeast(0.1f)
                 val w = (page.width * scale).roundToInt().coerceIn(1, MAX_BITMAP_EDGE)
@@ -745,7 +755,7 @@ private class AndroidPdfEngine(descriptor: ParcelFileDescriptor) : PdfEngine {
  */
 private class PdfBoxEngine(private val doc: PDDocument) : PdfEngine {
     private val renderer = PDFRenderer(doc)
-    private val mutex = Mutex()
+    private val session = RenderSessionGate()
     private val aspects = FloatArray(doc.numberOfPages) { Float.NaN }
     private val _aspectEpoch = MutableStateFlow(0)
     override val aspectEpoch: StateFlow<Int> = _aspectEpoch.asStateFlow()
@@ -753,6 +763,7 @@ private class PdfBoxEngine(private val doc: PDDocument) : PdfEngine {
     override val pageCount: Int get() = doc.numberOfPages
 
     override fun close() {
+        session.close()
         runCatching { doc.close() }
     }
 
@@ -763,7 +774,7 @@ private class PdfBoxEngine(private val doc: PDDocument) : PdfEngine {
     }
 
     override suspend fun ensureAspects(indices: Iterable<Int>) {
-        mutex.withLock {
+        session.withOpen {
             var changed = false
             for (i in indices) {
                 if (i !in aspects.indices || !aspects[i].isNaN()) continue
@@ -779,9 +790,9 @@ private class PdfBoxEngine(private val doc: PDDocument) : PdfEngine {
     }
 
     override suspend fun renderPageFit(index: Int, targetW: Int, targetH: Int): Bitmap? =
-        mutex.withLock {
-            if (index !in 0 until doc.numberOfPages) return null
-            val box = doc.getPage(index).cropBox ?: return null
+        session.withOpen {
+            if (index !in 0 until doc.numberOfPages) return@withOpen null
+            val box = doc.getPage(index).cropBox ?: return@withOpen null
             val scale = min(
                 targetW.toFloat() / box.width,
                 targetH.toFloat() / box.height
@@ -790,9 +801,9 @@ private class PdfBoxEngine(private val doc: PDDocument) : PdfEngine {
         }
 
     override suspend fun renderPageFillWidth(index: Int, targetW: Int): Bitmap? =
-        mutex.withLock {
-            if (index !in 0 until doc.numberOfPages) return null
-            val box = doc.getPage(index).cropBox ?: return null
+        session.withOpen {
+            if (index !in 0 until doc.numberOfPages) return@withOpen null
+            val box = doc.getPage(index).cropBox ?: return@withOpen null
             val scale = (targetW.toFloat() / box.width).coerceAtLeast(0.1f)
             renderClamped(index, scale, box)
         }

@@ -36,7 +36,7 @@ interface BookDao {
     /** 最近阅读：打开过的书，按最近打开时间倒序 */
     @Query(
         """
-        SELECT * FROM books WHERE lastOpenedAt > 0
+        SELECT * FROM books WHERE lastOpenedAt > 0 AND collectionId IS NULL
         ORDER BY lastOpenedAt DESC LIMIT :limit
         """
     )
@@ -45,7 +45,7 @@ interface BookDao {
     /** 根目录书籍：folderId 为空 */
     @Query(
         """
-        SELECT * FROM books WHERE folderId IS NULL
+        SELECT * FROM books WHERE folderId IS NULL AND collectionId IS NULL
         ORDER BY CASE WHEN lastOpenedAt = 0 THEN addedAt ELSE lastOpenedAt END DESC
         """
     )
@@ -53,18 +53,19 @@ interface BookDao {
 
     @Query(
         """
-        SELECT * FROM books WHERE folderId = :folderId
+        SELECT * FROM books WHERE folderId = :folderId AND collectionId IS NULL
         ORDER BY CASE WHEN lastOpenedAt = 0 THEN addedAt ELSE lastOpenedAt END DESC
         """
     )
     fun observeBooksInFolder(folderId: String): Flow<List<BookEntity>>
 
-    @Query("SELECT COUNT(*) FROM books WHERE folderId = :folderId")
+    @Query("SELECT COUNT(*) FROM books WHERE folderId = :folderId AND collectionId IS NULL")
     fun observeCountInFolder(folderId: String): Flow<Int>
 
     @Query(
         """
-        SELECT * FROM books WHERE folderId = :folderId AND coverPath IS NOT NULL AND coverPath != ''
+        SELECT * FROM books WHERE folderId = :folderId AND collectionId IS NULL
+        AND coverPath IS NOT NULL AND coverPath != ''
         ORDER BY addedAt DESC LIMIT :limit
         """
     )
@@ -111,6 +112,25 @@ interface BookDao {
 
     @Query("DELETE FROM books WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("SELECT * FROM books WHERE collectionId = :collectionId")
+    suspend fun getByCollection(collectionId: String): List<BookEntity>
+
+    @Query("UPDATE books SET collectionId = :collectionId, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setCollectionId(id: String, collectionId: String?, updatedAt: Long)
+
+    @Query(
+        """
+        UPDATE books SET lastPosition = :position, progressPercent = :progress,
+        updatedAt = :updatedAt WHERE id = :id
+        """
+    )
+    suspend fun updateProgressQuiet(
+        id: String,
+        position: String,
+        progress: Float,
+        updatedAt: Long
+    )
 }
 
 @Dao

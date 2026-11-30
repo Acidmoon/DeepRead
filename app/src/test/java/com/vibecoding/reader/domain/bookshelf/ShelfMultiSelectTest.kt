@@ -144,6 +144,33 @@ class ShelfMultiSelectTest {
         val targets = ShelfMultiSelect.moveTargets(folders, books, currentFolderId = null)
         assertEquals(listOf(ShelfMoveTarget("folder-a", "A")), targets)
     }
+
+    @Test
+    fun mergeEnabledOnlyForTwoPlainBooks() {
+        val two = ShelfMultiSelectState(active = true, selectedIds = setOf("1", "2"))
+        val books = listOf(book("1"), book("2"))
+        assertTrue(ShelfMultiSelect.showMerge(two))
+        assertTrue(ShelfMultiSelect.isActionEnabled(two, ShelfBookAction.MERGE, books))
+        val withCollection = listOf(book("1"), book("2").copy(format = BookFormat.COLLECTION, localPath = ""))
+        assertFalse(ShelfMultiSelect.isActionEnabled(two, ShelfBookAction.MERGE, withCollection))
+        assertEquals(
+            "已是合集的书不能再作为分卷合并",
+            ShelfMultiSelect.disabledReason(two, ShelfBookAction.MERGE, withCollection)
+        )
+        val one = ShelfMultiSelectState(active = true, selectedIds = setOf("1"))
+        assertFalse(ShelfMultiSelect.showMerge(one))
+        assertFalse(ShelfMultiSelect.isActionEnabled(one, ShelfBookAction.MERGE, listOf(book("1"))))
+    }
+
+    @Test
+    fun splitEnabledOnlyForSingleCollection() {
+        val collection = book("c").copy(format = BookFormat.COLLECTION, localPath = "")
+        val one = ShelfMultiSelectState(active = true, selectedIds = setOf("c"))
+        assertTrue(ShelfMultiSelect.showSplit(one, listOf(collection)))
+        assertTrue(ShelfMultiSelect.isActionEnabled(one, ShelfBookAction.SPLIT, listOf(collection)))
+        assertFalse(ShelfMultiSelect.showSplit(one, listOf(book("c"))))
+        assertFalse(ShelfMultiSelect.isActionEnabled(one, ShelfBookAction.SPLIT, listOf(book("c"))))
+    }
 }
 
 class ShelfMovePickTest {

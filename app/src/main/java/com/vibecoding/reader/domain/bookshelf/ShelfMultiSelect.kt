@@ -17,7 +17,9 @@ enum class ShelfBookAction {
     RENAME,
     SET_COVER,
     DELETE,
-    MOVE
+    MOVE,
+    MERGE,
+    SPLIT
 }
 
 data class ShelfMoveTarget(
@@ -79,21 +81,40 @@ object ShelfMultiSelect {
         return state.copy(selectedIds = state.selectedIds.intersect(availableIds))
     }
 
-    fun isActionEnabled(state: ShelfMultiSelectState, action: ShelfBookAction): Boolean {
+    fun isActionEnabled(
+        state: ShelfMultiSelectState,
+        action: ShelfBookAction,
+        selectedBooks: List<Book> = emptyList()
+    ): Boolean {
         if (!state.active) return false
         return when (action) {
             ShelfBookAction.RENAME, ShelfBookAction.SET_COVER -> state.selectedCount == 1
             ShelfBookAction.DELETE, ShelfBookAction.MOVE -> state.selectedCount >= 1
+            ShelfBookAction.MERGE -> BookCollection.canMerge(selectedBooks)
+            ShelfBookAction.SPLIT -> BookCollection.canSplit(selectedBooks)
         }
     }
 
-    fun disabledReason(state: ShelfMultiSelectState, action: ShelfBookAction): String? {
-        if (isActionEnabled(state, action)) return null
+    fun showMerge(state: ShelfMultiSelectState): Boolean =
+        state.active && state.selectedCount >= 2
+
+    fun showSplit(state: ShelfMultiSelectState, selectedBooks: List<Book>): Boolean =
+        state.active && BookCollection.canSplit(selectedBooks)
+
+    fun disabledReason(
+        state: ShelfMultiSelectState,
+        action: ShelfBookAction,
+        selectedBooks: List<Book> = emptyList()
+    ): String? {
+        if (isActionEnabled(state, action, selectedBooks)) return null
         if (!state.active || state.selectedCount == 0) return "请先选择书籍"
         return when (action) {
             ShelfBookAction.RENAME -> "重命名一次只能选择一本书"
             ShelfBookAction.SET_COVER -> "设置封面一次只能选择一本书"
             ShelfBookAction.DELETE, ShelfBookAction.MOVE -> "请先选择书籍"
+            ShelfBookAction.MERGE -> BookCollection.mergeBlockReason(selectedBooks)
+                ?: "至少选择两本书才能合并"
+            ShelfBookAction.SPLIT -> "只能拆分一本虚拟合集"
         }
     }
 

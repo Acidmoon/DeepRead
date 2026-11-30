@@ -108,6 +108,7 @@ object CoverGenerator {
                 }.getOrDefault("")
                 textStyleCover(title, text, cover, excerptOut, format)
             }
+            BookFormat.COLLECTION -> CoverResult(coverPath = null, excerpt = null)
         }
     }
 

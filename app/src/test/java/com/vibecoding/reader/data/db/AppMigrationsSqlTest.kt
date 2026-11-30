@@ -38,11 +38,12 @@ class AppMigrationsSqlTest {
                     step.forEach { st.execute(it) }
                 }
 
-                val books = st.executeQuery("SELECT title, folderId, pdfPassword FROM books WHERE id='b1'")
+                val books = st.executeQuery("SELECT title, folderId, pdfPassword, collectionId FROM books WHERE id='b1'")
                 assertTrue(books.next())
                 assertEquals("旧书", books.getString("title"))
                 books.getString("folderId")
                 books.getString("pdfPassword")
+                books.getString("collectionId")
                 books.close()
 
                 val cols = mutableSetOf<String>()
@@ -70,14 +71,15 @@ class AppMigrationsSqlTest {
      * 核对仓库跟踪的当前 exported schema，不是历史 v1–v7 快照回放。
      */
     @Test
-    fun exportedV8SchemaContainsExpectedBookColumns() {
-        val schema = File("schemas/com.vibecoding.reader.data.db.AppDatabase/8.json")
+    fun exportedCurrentSchemaContainsExpectedBookColumns() {
+        val schema = File("schemas/com.vibecoding.reader.data.db.AppDatabase/${AppMigrations.CURRENT_VERSION}.json")
         assertTrue("exported schema missing: ${schema.absolutePath}", schema.isFile)
         val text = schema.readText()
-        assertTrue(text.contains("\"version\": 8") || text.contains("\"version\":8"))
-        for (col in listOf("id", "title", "folderId", "pdfPassword", "localPath", "sourceUri")) {
-            assertTrue("missing $col in exported v8 schema", text.contains("\"fieldPath\": \"$col\""))
+        val version = AppMigrations.CURRENT_VERSION
+        assertTrue(text.contains("\"version\": $version") || text.contains("\"version\":$version"))
+        for (col in listOf("id", "title", "folderId", "pdfPassword", "localPath", "sourceUri", "collectionId")) {
+            assertTrue("missing $col in exported v$version schema", text.contains("\"fieldPath\": \"$col\""))
         }
-        assertEquals(8, AppMigrations.CURRENT_VERSION)
+        assertEquals(9, version)
     }
 }

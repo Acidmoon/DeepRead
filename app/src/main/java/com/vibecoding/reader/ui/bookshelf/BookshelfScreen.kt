@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vibecoding.reader.data.import.CoverGenerator
+import com.vibecoding.reader.domain.bookshelf.BookCollection
 import com.vibecoding.reader.domain.bookshelf.ShelfMovePick
 import com.vibecoding.reader.domain.bookshelf.ShelfMoveTarget
 import com.vibecoding.reader.domain.model.Book
@@ -123,6 +124,8 @@ fun BookshelfScreen(
     var renameFolder by remember { mutableStateOf<BookFolder?>(null) }
     var renameBook by remember { mutableStateOf<Book?>(null) }
     var pickingCoverFor by remember { mutableStateOf<Book?>(null) }
+    var pendingMergeBooks by remember { mutableStateOf<List<Book>?>(null) }
+    var pendingSplitBook by remember { mutableStateOf<Book?>(null) }
     var fabMenu by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(
@@ -430,6 +433,7 @@ fun BookshelfScreen(
             } else if (!embeddedInHome && selection.active) {
                 ShelfActionBottomBar(
                     state = selection,
+                    selectedBooks = selectedBooks,
                     onRename = {
                         selectedBooks.singleOrNull()?.let { renameBook = it }
                     },
@@ -441,6 +445,8 @@ fun BookshelfScreen(
                     },
                     onDelete = { pendingDeleteBooks = selectedBooks },
                     onMove = { startMovePick(selectedBooks) },
+                    onMerge = { pendingMergeBooks = selectedBooks },
+                    onSplit = { pendingSplitBook = selectedBooks.singleOrNull() },
                     onDisabledAction = { message ->
                         scope.launch { snackbar.showSnackbar(message) }
                     },
@@ -469,6 +475,29 @@ fun BookshelfScreen(
             onConfirm = {
                 viewModel.deleteBooks(books)
                 pendingDeleteBooks = null
+            }
+        )
+    }
+
+    pendingMergeBooks?.let { books ->
+        FolderNameDialog(
+            title = "合并为合集",
+            initial = BookCollection.defaultTitle(books),
+            onDismiss = { pendingMergeBooks = null },
+            onConfirm = {
+                viewModel.mergeBooks(books, it)
+                pendingMergeBooks = null
+            }
+        )
+    }
+
+    pendingSplitBook?.let { book ->
+        DeleteBooksConfirmDialog(
+            books = listOf(book),
+            onDismiss = { pendingSplitBook = null },
+            onConfirm = {
+                viewModel.splitCollection(book)
+                pendingSplitBook = null
             }
         )
     }
@@ -1015,6 +1044,7 @@ private fun coverBrush(format: BookFormat): Brush {
         BookFormat.EPUB -> listOf(Color(0xFFF97316), Color(0xFFC2410C))
         BookFormat.PDF -> listOf(Color(0xFFEF4444), Color(0xFFB91C1C))
         BookFormat.DOCX -> listOf(Color(0xFF0EA5E9), Color(0xFF0369A1))
+        BookFormat.COLLECTION -> listOf(Color(0xFF14B8A6), Color(0xFF0F766E))
     }
     return Brush.linearGradient(colors)
 }

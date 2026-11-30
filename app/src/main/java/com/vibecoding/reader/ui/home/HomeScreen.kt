@@ -52,6 +52,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibecoding.reader.di.AppContainer
 import com.vibecoding.reader.domain.bookshelf.ShelfMovePick
 import com.vibecoding.reader.domain.bookshelf.ShelfMoveTarget
+import com.vibecoding.reader.domain.bookshelf.BookCollection
 import com.vibecoding.reader.domain.model.Book
 import com.vibecoding.reader.domain.model.BookFolder
 import com.vibecoding.reader.domain.model.ShelfItem
@@ -126,6 +127,8 @@ fun HomeScreen(
     var pendingDeleteBooks by remember { mutableStateOf<List<Book>?>(null) }
     var renameBook by remember { mutableStateOf<Book?>(null) }
     var pickingCoverFor by remember { mutableStateOf<Book?>(null) }
+    var pendingMergeBooks by remember { mutableStateOf<List<Book>?>(null) }
+    var pendingSplitBook by remember { mutableStateOf<Book?>(null) }
 
     val coverPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -290,6 +293,7 @@ fun HomeScreen(
             } else if (selecting) {
                 ShelfActionBottomBar(
                     state = selection,
+                    selectedBooks = selectedBooks,
                     onRename = {
                         selectedBooks.singleOrNull()?.let { renameBook = it }
                     },
@@ -301,6 +305,8 @@ fun HomeScreen(
                     },
                     onDelete = { pendingDeleteBooks = selectedBooks },
                     onMove = { startMovePick(selectedBooks) },
+                    onMerge = { pendingMergeBooks = selectedBooks },
+                    onSplit = { pendingSplitBook = selectedBooks.singleOrNull() },
                     onDisabledAction = { message ->
                         scope.launch { snackbar.showSnackbar(message) }
                     },
@@ -329,6 +335,29 @@ fun HomeScreen(
                 shelfVm.deleteBooks(books)
                 if (onRecentTab) recentVm.exitMultiSelect()
                 pendingDeleteBooks = null
+            }
+        )
+    }
+
+    pendingMergeBooks?.let { books ->
+        FolderNameDialog(
+            title = "合并为合集",
+            initial = BookCollection.defaultTitle(books),
+            onDismiss = { pendingMergeBooks = null },
+            onConfirm = {
+                shelfVm.mergeBooks(books, it)
+                pendingMergeBooks = null
+            }
+        )
+    }
+
+    pendingSplitBook?.let { book ->
+        DeleteBooksConfirmDialog(
+            books = listOf(book),
+            onDismiss = { pendingSplitBook = null },
+            onConfirm = {
+                shelfVm.splitCollection(book)
+                pendingSplitBook = null
             }
         )
     }

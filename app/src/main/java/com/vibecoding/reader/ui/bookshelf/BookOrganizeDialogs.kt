@@ -81,18 +81,28 @@ fun DeleteBooksConfirmDialog(
     onConfirm: () -> Unit
 ) {
     if (books.isEmpty()) return
-    val title = if (books.size == 1) books.first().title else "删除 ${books.size} 本书"
-    val body = if (books.size == 1) {
-        "删除将清除书签与本地副本。"
-    } else {
-        "将删除这 ${books.size} 本书的书签与本地副本。"
+    val collections = books.filter { it.format == com.vibecoding.reader.domain.model.BookFormat.COLLECTION }
+    val others = books.filter { it.format != com.vibecoding.reader.domain.model.BookFormat.COLLECTION }
+    val title = when {
+        books.size == 1 && collections.isNotEmpty() -> "拆分「${books.first().title}」"
+        books.size == 1 -> books.first().title
+        collections.isNotEmpty() && others.isEmpty() -> "拆分 ${collections.size} 个合集"
+        else -> "删除 ${books.size} 本书"
+    }
+    val body = when {
+        collections.isNotEmpty() && others.isEmpty() ->
+            "拆分后源书会重新出现在书架上，源文件、进度和书签都不会删除。"
+        collections.isNotEmpty() ->
+            "合集会被拆分（源文件保留）；其余书籍将清除书签与本地副本。"
+        books.size == 1 -> "删除将清除书签与本地副本。"
+        else -> "将删除这 ${books.size} 本书的书签与本地副本。"
     }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Text(body, style = MaterialTheme.typography.bodyMedium) },
         confirmButton = {
-            TextButton(onClick = onConfirm) { Text("删除") }
+            TextButton(onClick = onConfirm) { Text(if (collections.isNotEmpty() && others.isEmpty()) "拆分" else "删除") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("取消") }

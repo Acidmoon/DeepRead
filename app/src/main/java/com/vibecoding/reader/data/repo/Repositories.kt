@@ -14,6 +14,9 @@ import com.vibecoding.reader.domain.model.Bookmark
 import com.vibecoding.reader.domain.model.ReadingSettings
 import com.vibecoding.reader.domain.model.ShelfItem
 import com.vibecoding.reader.data.storage.BookDiskCleanup
+import com.vibecoding.reader.domain.bookshelf.BookCollection
+import com.vibecoding.reader.domain.bookshelf.ShelfNameOrder
+import com.vibecoding.reader.domain.model.BookFormat
 import com.vibecoding.reader.domain.reader.BookOrganize
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -129,6 +132,59 @@ class BookRepository(
         bookDao.updateProgress(bookId, position, progress, now, now)
     }
 
+    /** 更新分卷进度，不把它挤进「最近阅读」。 */
+    suspend fun updateMemberProgress(bookId: String, position: String, progress: Float) {
+        bookDao.updateProgressQuiet(bookId, position, progress, System.currentTimeMillis())
+    }
+
+    suspend fun getMembers(collectionId: String): List<Book> =
+        BookCollection.sortMembers(bookDao.getByCollection(collectionId).map { it.toDomain() })
+
+    /**
+     * 在当前文件夹生成虚拟合集入口，分卷从书架列表收起，不改、不删源文件。
+     */
+    suspend fun mergeBooks(books: List<Book>, title: String, folderId: String?): Book {
+        val reason = BookCollection.mergeBlockReason(books)
+        require(reason == null) { reason ?: "无法合并" }
+        val now = System.currentTimeMillis()
+        val ordered = BookCollection.sortMembers(books)
+        val id = UUID.randomUUID().toString()
+        val cover = ordered.firstOrNull { !it.coverPath.isNullOrBlank() }?.coverPath
+        val first = ordered.first()
+        val collection = Book(
+            id = id,
+            title = title.trim().ifBlank { BookCollection.defaultTitle(ordered) },
+            format = BookFormat.COLLECTION,
+            sourceUri = "",
+            localPath = "",
+            coverPath = cover,
+            addedAt = now,
+            updatedAt = now,
+            folderId = folderId,
+            lastPosition = BookCollection.collectionPosition(
+                first.id,
+                first.lastPosition.ifBlank { BookCollection.startPosition(first.format) }
+            )
+        )
+        bookDao.upsert(BookEntity.fromDomain(collection))
+        folderId?.let { folderDao?.touch(it, now) }
+        ordered.forEach { bookDao.setCollectionId(it.id, id, now) }
+        return collection
+    }
+
+    /**
+     * 拆分合集：分卷恢复为独立书架入口，源文件与分卷进度/书签不动。
+     */
+    suspend fun splitCollection(collection: Book): List<Book> {
+        require(collection.format == BookFormat.COLLECTION) { "不是合集" }
+        val members = bookDao.getByCollection(collection.id)
+        val now = System.currentTimeMillis()
+        members.forEach { bookDao.setCollectionId(it.id, null, now) }
+        bookmarkDao.deleteByBook(collection.id)
+        bookDao.deleteById(collection.id)
+        return members.map { it.toDomain().copy(collectionId = null) }
+    }
+
     suspend fun moveToFolder(bookId: String, folderId: String?) {
         val now = System.currentTimeMillis()
         bookDao.moveToFolder(bookId, folderId, now)
@@ -158,17 +214,30 @@ class BookRepository(
     }
 
     suspend fun deleteBook(book: Book) {
+        if (book.format == BookFormat.COLLECTION) {
+            splitCollection(book)
+            return
+        }
+        val parentCollectionId = book.collectionId
         bookmarkDao.deleteByBook(book.id)
         bookDao.deleteById(book.id)
-        if (diskCleanup != null) {
-            diskCleanup.deleteFor(book.id, book.localPath)
-        } else {
-            runCatching {
-                val file = File(book.localPath)
-                val parent = file.parentFile
-                if (file.exists()) file.delete()
-                parent?.listFiles()?.let { if (it.isEmpty()) parent.delete() }
-                parent?.takeIf { it.name == book.id }?.deleteRecursively()
+        if (book.localPath.isNotBlank()) {
+            if (diskCleanup != null) {
+                diskCleanup.deleteFor(book.id, book.localPath)
+            } else {
+                runCatching {
+                    val file = File(book.localPath)
+                    val parent = file.parentFile
+                    if (file.exists()) file.delete()
+                    parent?.listFiles()?.let { if (it.isEmpty()) parent.delete() }
+                    parent?.takeIf { it.name == book.id }?.deleteRecursively()
+                }
+            }
+        }
+        if (parentCollectionId != null) {
+            val leftover = bookDao.getByCollection(parentCollectionId)
+            if (leftover.size < BookCollection.MIN_MEMBERS) {
+                bookDao.getById(parentCollectionId)?.toDomain()?.let { splitCollection(it) }
             }
         }
     }
@@ -187,7 +256,7 @@ class ShelfRepository(
         ) { folders, rootBooks, allBooks ->
             val byFolder = allBooks.groupBy { it.folderId }
             val folderItems = folders.map { fe ->
-                val inFolder = byFolder[fe.id].orEmpty()
+                val inFolder = byFolder[fe.id].orEmpty().filter { it.collectionId == null }
                 val covers = inFolder
                     .mapNotNull { it.coverPath }
                     .filter { it.isNotBlank() }
@@ -199,12 +268,14 @@ class ShelfRepository(
                 )
             }
             val bookItems = rootBooks.map { ShelfItem.BookItem(it.toDomain()) }
-            (folderItems + bookItems).sortedByDescending { it.sortKey }
+            ShelfNameOrder.sortItems(folderItems + bookItems)
         }
     }
 
     fun observeFolderBooks(folderId: String): Flow<List<Book>> =
-        bookDao.observeBooksInFolder(folderId).map { list -> list.map { it.toDomain() } }
+        bookDao.observeBooksInFolder(folderId).map { list ->
+            ShelfNameOrder.sortByName(list.map { it.toDomain() }, name = { it.title }, id = { it.id })
+        }
 }
 
 class BookmarkRepository(

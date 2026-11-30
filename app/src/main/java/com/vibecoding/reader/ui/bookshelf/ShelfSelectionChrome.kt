@@ -13,6 +13,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.LibraryAdd
+import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import com.vibecoding.reader.domain.bookshelf.ShelfBookAction
 import com.vibecoding.reader.domain.bookshelf.ShelfMultiSelect
 import com.vibecoding.reader.domain.bookshelf.ShelfMultiSelectState
+import com.vibecoding.reader.domain.model.Book
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,10 +71,13 @@ fun ShelfSelectionTopBar(
 @Composable
 fun ShelfActionBottomBar(
     state: ShelfMultiSelectState,
+    selectedBooks: List<Book>,
     onRename: () -> Unit,
     onSetCover: () -> Unit,
     onDelete: () -> Unit,
     onMove: () -> Unit,
+    onMerge: () -> Unit = {},
+    onSplit: () -> Unit = {},
     onDisabledAction: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -91,6 +97,7 @@ fun ShelfActionBottomBar(
         ) {
             ActionItem(
                 state = state,
+                selectedBooks = selectedBooks,
                 action = ShelfBookAction.RENAME,
                 icon = Icons.Filled.DriveFileRenameOutline,
                 label = "重命名",
@@ -99,14 +106,38 @@ fun ShelfActionBottomBar(
             )
             ActionItem(
                 state = state,
+                selectedBooks = selectedBooks,
                 action = ShelfBookAction.SET_COVER,
                 icon = Icons.Filled.Image,
                 label = "设置封面",
                 onEnabled = onSetCover,
                 onDisabled = onDisabledAction
             )
+            if (ShelfMultiSelect.showMerge(state)) {
+                ActionItem(
+                    state = state,
+                    selectedBooks = selectedBooks,
+                    action = ShelfBookAction.MERGE,
+                    icon = Icons.Filled.LibraryAdd,
+                    label = "合并",
+                    onEnabled = onMerge,
+                    onDisabled = onDisabledAction
+                )
+            }
+            if (ShelfMultiSelect.showSplit(state, selectedBooks)) {
+                ActionItem(
+                    state = state,
+                    selectedBooks = selectedBooks,
+                    action = ShelfBookAction.SPLIT,
+                    icon = Icons.AutoMirrored.Filled.CallSplit,
+                    label = "拆分",
+                    onEnabled = onSplit,
+                    onDisabled = onDisabledAction
+                )
+            }
             ActionItem(
                 state = state,
+                selectedBooks = selectedBooks,
                 action = ShelfBookAction.DELETE,
                 icon = Icons.Filled.Delete,
                 label = "删除",
@@ -116,6 +147,7 @@ fun ShelfActionBottomBar(
             )
             ActionItem(
                 state = state,
+                selectedBooks = selectedBooks,
                 action = ShelfBookAction.MOVE,
                 icon = Icons.AutoMirrored.Filled.DriveFileMove,
                 label = "移动到文件夹",
@@ -129,6 +161,7 @@ fun ShelfActionBottomBar(
 @Composable
 private fun RowScope.ActionItem(
     state: ShelfMultiSelectState,
+    selectedBooks: List<Book>,
     action: ShelfBookAction,
     icon: ImageVector,
     label: String,
@@ -136,7 +169,7 @@ private fun RowScope.ActionItem(
     onDisabled: (String) -> Unit,
     destructive: Boolean = false
 ) {
-    val enabled = ShelfMultiSelect.isActionEnabled(state, action)
+    val enabled = ShelfMultiSelect.isActionEnabled(state, action, selectedBooks)
     val color = when {
         !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
         destructive -> MaterialTheme.colorScheme.error
@@ -147,7 +180,7 @@ private fun RowScope.ActionItem(
             if (enabled) {
                 onEnabled()
             } else {
-                ShelfMultiSelect.disabledReason(state, action)?.let(onDisabled)
+                ShelfMultiSelect.disabledReason(state, action, selectedBooks)?.let(onDisabled)
             }
         },
         modifier = Modifier.weight(1f),

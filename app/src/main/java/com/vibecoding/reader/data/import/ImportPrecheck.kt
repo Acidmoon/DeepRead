@@ -44,7 +44,7 @@ object ImportPrecheck {
             BookFormat.EPUB -> "epub"
             BookFormat.PDF -> "pdf"
             BookFormat.DOCX -> "docx"
-            null -> null
+            BookFormat.COLLECTION, null -> null
         }
 
     fun noReadPermissionMessage(fileName: String): String =

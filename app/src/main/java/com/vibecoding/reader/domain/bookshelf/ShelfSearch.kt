@@ -42,10 +42,11 @@ object ShelfSearch {
             }
         }
         for (book in booksInFolders) {
+            if (book.collectionId != null) continue
             if (book.id !in visible && matchesBook(book, q)) {
                 out += ShelfItem.BookItem(book)
             }
         }
-        return out
+        return ShelfNameOrder.sortItems(out)
     }
 }

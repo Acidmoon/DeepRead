@@ -40,7 +40,7 @@ object EbookLoader {
                     title = null
                 )
             }
-            BookFormat.PDF -> error("PDF 不是电子书流式格式")
+            BookFormat.PDF, BookFormat.COLLECTION -> error("PDF / 合集不是电子书流式格式")
         }
     }
 }

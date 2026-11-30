@@ -19,6 +19,7 @@ import com.vibecoding.reader.domain.search.TextSearch
 import com.vibecoding.reader.data.repo.BookRepository
 import com.vibecoding.reader.data.repo.BookmarkRepository
 import com.vibecoding.reader.data.repo.SettingsRepository
+import com.vibecoding.reader.domain.bookshelf.BookCollection
 import com.vibecoding.reader.domain.model.Book
 import com.vibecoding.reader.domain.model.BookFormat
 import com.vibecoding.reader.domain.model.Bookmark
@@ -93,10 +94,16 @@ class ReaderViewModel(
     private val _jumpPosition = MutableStateFlow<String?>(null)
     val jumpPosition: StateFlow<String?> = _jumpPosition.asStateFlow()
 
+    private val _collectionMembers = MutableStateFlow<List<Book>>(emptyList())
+    val collectionMembers: StateFlow<List<Book>> = _collectionMembers.asStateFlow()
+
+    private val _currentMember = MutableStateFlow<Book?>(null)
+    val currentMember: StateFlow<Book?> = _currentMember.asStateFlow()
+
     private var loadJob: Job? = null
     private var pdfIndexJob: Job? = null
     private val progressSave = ProgressSaveController { position, progress ->
-        bookRepository.updateProgress(bookId, position, progress)
+        persistProgress(position, progress)
     }
 
     init {
@@ -118,6 +125,89 @@ class ReaderViewModel(
     }
 
     private suspend fun loadContent(book: Book) {
+        if (book.format == BookFormat.COLLECTION) {
+            loadCollection(book)
+            return
+        }
+        _collectionMembers.value = emptyList()
+        _currentMember.value = null
+        loadFileBook(book, book.lastPosition, mergedToc = null)
+    }
+
+    private suspend fun loadCollection(collection: Book) {
+        val members = bookRepository.getMembers(collection.id)
+        _collectionMembers.value = members
+        if (members.isEmpty()) {
+            _currentMember.value = null
+            _content.update {
+                it.copy(loading = false, loadingMessage = null, error = "合集中没有分卷")
+            }
+            return
+        }
+        val member = BookCollection.resolveOpenMember(members, collection.lastPosition)
+            ?: members.first()
+        loadMember(
+            member,
+            BookCollection.innerPositionOf(collection.lastPosition, member),
+            jumping = false
+        )
+    }
+
+    fun openNextVolume(): Boolean {
+        val current = _currentMember.value ?: return false
+        val next = BookCollection.nextMember(_collectionMembers.value, current.id) ?: return false
+        viewModelScope.launch {
+            loadMember(next, BookCollection.startPosition(next.format), jumping = true)
+        }
+        return true
+    }
+
+    fun openPreviousVolume(): Boolean {
+        val current = _currentMember.value ?: return false
+        val prev = BookCollection.previousMember(_collectionMembers.value, current.id) ?: return false
+        viewModelScope.launch {
+            loadMember(prev, BookCollection.startPosition(prev.format), jumping = true)
+        }
+        return true
+    }
+
+    private suspend fun loadMember(member: Book, inner: String, jumping: Boolean) {
+        _currentMember.value = member
+        pdfIndexJob?.cancel()
+        _pdfPageTexts.value = null
+        _pdfIndexMessage.value = null
+        val members = _collectionMembers.value
+        val tocs = members.associate { it.id to BookImporter.loadToc(appContext, it.id) }
+        val merged = BookCollection.mergeToc(members, tocs)
+        loadFileBook(member, inner, mergedToc = merged)
+        if (jumping) {
+            _jumpPosition.value = inner
+        }
+    }
+
+    private suspend fun persistProgress(position: String, progress: Float) {
+        val member = _currentMember.value
+        if (member != null) {
+            val parsed = ReaderPosition.parse(position)
+            val inner = if (parsed is ReaderPosition.Collection) {
+                parsed.inner.serialize()
+            } else {
+                position
+            }
+            val overall = BookCollection.overallProgress(
+                _collectionMembers.value,
+                member.id,
+                progress
+            )
+            val collPos = BookCollection.collectionPosition(member.id, inner)
+            bookRepository.updateProgress(bookId, collPos, overall)
+            bookRepository.updateMemberProgress(member.id, inner, progress)
+        } else {
+            bookRepository.updateProgress(bookId, position, progress)
+        }
+    }
+
+    private suspend fun loadFileBook(book: Book, initialPosition: String, mergedToc: List<TocEntry>?) {
         val file = File(book.localPath)
         val pdfPassword = if (book.format == BookFormat.PDF) {
             PdfPasswordAccess.resolve(appContext, book, bookRepository)
@@ -233,8 +323,8 @@ class ReaderViewModel(
                     loadingMessage = null,
                     error = null,
                     text = loaded.text,
-                    toc = loaded.toc,
-                    initialPosition = book.lastPosition,
+                    toc = mergedToc ?: loaded.toc,
+                    initialPosition = initialPosition,
                     markdownSource = loaded.markdownSource,
                     blocks = loaded.blocks,
                     textSource = loaded.textSource,
@@ -300,7 +390,7 @@ class ReaderViewModel(
     }
 
     fun searchBook(query: String): List<TextSearch.Hit> {
-        val current = book.value
+        val current = _currentMember.value ?: book.value
         return if (current?.format == BookFormat.PDF) {
             val pages = _pdfPageTexts.value ?: return emptyList()
             PdfTextSearch.search(pages, query)
@@ -401,6 +491,17 @@ class ReaderViewModel(
     }
 
     fun jumpTo(position: String) {
+        val parsed = ReaderPosition.parse(position)
+        if (parsed is ReaderPosition.Collection) {
+            val member = _collectionMembers.value.firstOrNull { it.id == parsed.memberId }
+            val inner = parsed.inner.serialize()
+            if (member != null && member.id != _currentMember.value?.id) {
+                viewModelScope.launch { loadMember(member, inner, jumping = true) }
+                return
+            }
+            _jumpPosition.value = inner
+            return
+        }
         _jumpPosition.value = position
     }
 
@@ -433,10 +534,21 @@ class ReaderViewModel(
                 when (val parsed = ReaderPosition.parse(position)) {
                     is ReaderPosition.CharOffset -> excerptForText(parsed.offset)
                     is ReaderPosition.PageIndex -> "第 ${parsed.page + 1} 页"
+                    is ReaderPosition.Collection -> when (val inner = parsed.inner) {
+                        is ReaderPosition.CharOffset -> excerptForText(inner.offset)
+                        is ReaderPosition.PageIndex -> "第 ${inner.page + 1} 页"
+                        else -> "书签"
+                    }
                     null -> "书签"
                 }
             }
-            addBookmark(position, label)
+            val member = _currentMember.value
+            val stored = if (member != null && ReaderPosition.parse(position) !is ReaderPosition.Collection) {
+                BookCollection.collectionPosition(member.id, position)
+            } else {
+                position
+            }
+            addBookmark(stored, label)
         }
     }
 

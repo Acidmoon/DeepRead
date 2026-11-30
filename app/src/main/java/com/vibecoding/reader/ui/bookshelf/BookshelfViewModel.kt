@@ -343,6 +343,32 @@ class BookshelfViewModel(
         }
     }
 
+    fun mergeBooks(books: List<Book>, title: String) {
+        viewModelScope.launch {
+            runCatching {
+                bookRepository.mergeBooks(books, title, _folderId.value)
+            }.onSuccess { collection ->
+                exitMultiSelect()
+                _ui.update { it.copy(message = "已合并为「${collection.title}」") }
+            }.onFailure { e ->
+                _ui.update { it.copy(message = e.message ?: "合并失败") }
+            }
+        }
+    }
+
+    fun splitCollection(book: Book) {
+        viewModelScope.launch {
+            runCatching {
+                bookRepository.splitCollection(book)
+            }.onSuccess {
+                exitMultiSelect()
+                _ui.update { it.copy(message = "已拆分「${book.title}」，源书已回到书架") }
+            }.onFailure { e ->
+                _ui.update { it.copy(message = e.message ?: "拆分失败") }
+            }
+        }
+    }
+
     fun consumeMessage() {
         _ui.update { it.copy(message = null) }
     }

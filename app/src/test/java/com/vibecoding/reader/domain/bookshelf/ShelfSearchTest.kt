@@ -44,4 +44,30 @@ class ShelfSearchTest {
         assertTrue(result.any { it is ShelfItem.BookItem && it.book.title == "红楼梦" })
         assertTrue(result.none { it is ShelfItem.Folder })
     }
+
+    @Test
+    fun searchResultsStayInDictionaryOrderAndHideCollectionMembers() {
+        val hiddenMember = book("m", "边城", folderId = "f1").copy(collectionId = "c1")
+        val inFolder = book("b", "边城补遗", folderId = "f1")
+        val result = ShelfSearch.filter(
+            listOf(
+                ShelfItem.BookItem(book("z", "张三日记")),
+                ShelfItem.BookItem(book("a", "阿Q正传"))
+            ),
+            "边",
+            listOf(hiddenMember, inFolder)
+        )
+        val titles = result.map { (it as ShelfItem.BookItem).book.title }
+        assertEquals(listOf("边城补遗"), titles)
+
+        val named = ShelfSearch.filter(
+            listOf(
+                ShelfItem.BookItem(book("z", "张三日记")),
+                ShelfItem.BookItem(book("a", "阿Q正传")),
+                ShelfItem.BookItem(book("b", "边城"))
+            ),
+            "记"
+        ).map { (it as ShelfItem.BookItem).book.title }
+        assertEquals(listOf("张三日记"), named)
+    }
 }

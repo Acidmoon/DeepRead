@@ -77,6 +77,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.vibecoding.reader.domain.bookshelf.BookCollection
+import com.vibecoding.reader.domain.bookshelf.TocNavigation
 import com.vibecoding.reader.domain.model.BookFormat
 import com.vibecoding.reader.domain.model.Bookmark
 import com.vibecoding.reader.domain.model.ReaderPosition
@@ -118,6 +120,9 @@ fun ReaderScreen(
     val pdfPageTexts by viewModel.pdfPageTexts.collectAsStateWithLifecycle()
     val pdfIndexMessage by viewModel.pdfIndexMessage.collectAsStateWithLifecycle()
     val pdfUnlockPassword by viewModel.pdfUnlockPassword.collectAsStateWithLifecycle()
+    val collectionMembers by viewModel.collectionMembers.collectAsStateWithLifecycle()
+    val currentMember by viewModel.currentMember.collectAsStateWithLifecycle()
+    val readingBook = currentMember ?: book
 
     var showChrome by remember { mutableStateOf(false) }
     var sheetKind by remember { mutableStateOf<SheetKind?>(null) }
@@ -132,6 +137,12 @@ fun ReaderScreen(
             snackbar.showSnackbar(it)
             snackMsg = null
         }
+    }
+
+    LaunchedEffect(currentMember?.id) {
+        currentPosition = ""
+        currentProgress = 0f
+        pdfPageCount = 0
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -163,26 +174,30 @@ fun ReaderScreen(
         }
     }
 
-    val charOffset = (ReaderPosition.parse(currentPosition.ifBlank { content.initialPosition })
-        as? ReaderPosition.CharOffset)?.offset
-    val pdfPageIndex = (ReaderPosition.parse(currentPosition.ifBlank { content.initialPosition })
-        as? ReaderPosition.PageIndex)?.page
-    val chapterNav = remember(content.toc, charOffset, book?.format) {
-        resolveChapterNav(content.toc, charOffset)
+    val innerPosition = currentPosition.ifBlank { content.initialPosition }
+    val tocPosition = TocNavigation.displayPosition(innerPosition, currentMember?.id) ?: innerPosition
+    val memberOrder = collectionMembers.map { it.id }
+    val charOffset = (ReaderPosition.parse(innerPosition) as? ReaderPosition.CharOffset)?.offset
+    val pdfPageIndex = (ReaderPosition.parse(innerPosition) as? ReaderPosition.PageIndex)?.page
+    val chapterNav = remember(content.toc, tocPosition, memberOrder) {
+        val nav = TocNavigation.resolveChapterNav(content.toc, tocPosition, memberOrder)
+        ChapterNav(prev = nav.prev, next = nav.next, current = nav.current)
     }
-    // 状态浮层左侧章节名：电子书用章，PDF 用大纲
-    val overlayChapterTitle = remember(book?.format, content.toc, charOffset, pdfPageIndex) {
-        when (book?.format) {
-            BookFormat.PDF -> StatusOverlayTitle.forPdf(content.toc, pdfPageIndex)
-            BookFormat.TXT, BookFormat.MD, BookFormat.EPUB, BookFormat.DOCX ->
-                StatusOverlayTitle.forEbook(content.toc, charOffset)
-            null -> null
+    // 状态浮层左侧章节名：电子书用章，PDF 用大纲；合集用当前分卷的目录
+    val overlayChapterTitle = remember(readingBook?.format, content.toc, tocPosition, charOffset, pdfPageIndex, currentMember) {
+        val tocCurrent = chapterNav.current?.title
+        when {
+            tocCurrent != null && currentMember != null ->
+                listOfNotNull(currentMember?.title, tocCurrent).joinToString(" · ")
+            readingBook?.format == BookFormat.PDF -> StatusOverlayTitle.forPdf(content.toc, pdfPageIndex)
+            readingBook?.format?.isEbook == true -> StatusOverlayTitle.forEbook(content.toc, charOffset)
+            else -> tocCurrent
         }
     }
 
     val readingReady = book != null && !content.loading && content.error == null
-    val pageBg = remember(book?.format, settings.backgroundColor, settings.pdfBackgroundColor) {
-        when (book?.format) {
+    val pageBg = remember(readingBook?.format, settings.backgroundColor, settings.pdfBackgroundColor) {
+        when (readingBook?.format) {
             BookFormat.PDF -> Color(settings.pdfBackgroundColor)
             null -> Color(settings.backgroundColor)
             else -> Color(settings.backgroundColor)
@@ -278,7 +293,7 @@ fun ReaderScreen(
                                     }
                                 }
                         ) {
-                            when (book!!.format) {
+                            when (readingBook!!.format) {
                                 BookFormat.TXT, BookFormat.MD, BookFormat.EPUB, BookFormat.DOCX -> {
                                     TextReader(
                                         text = content.text,
@@ -303,9 +318,10 @@ fun ReaderScreen(
                                         pauseAutoTurn = pauseAutoTurn
                                     )
                                 }
+                                BookFormat.COLLECTION -> { }
                                 BookFormat.PDF -> {
                                     PdfReader(
-                                        filePath = book!!.localPath,
+                                        filePath = readingBook!!.localPath,
                                         settings = settings,
                                         initialPosition = content.initialPosition,
                                         jumpPosition = jumpPosition,
@@ -338,12 +354,16 @@ fun ReaderScreen(
                                 .align(Alignment.TopCenter)
                                 .zIndex(2f)
                         ) {
-                            val isEbook = book!!.format.isEbook
+                            val isEbook = readingBook!!.format.isEbook
                             val textLen = content.totalLength
                             val canSeekEbook = isEbook && textLen > 0
-                            val canSeekPdf = book!!.format == BookFormat.PDF && pdfPageCount > 0
+                            val canSeekPdf = readingBook!!.format == BookFormat.PDF && pdfPageCount > 0
                             ReaderTopChrome(
-                                title = book?.title ?: "阅读",
+                                title = if (currentMember != null) {
+                                    "${book?.title ?: "合集"} · ${currentMember!!.title}"
+                                } else {
+                                    book?.title ?: "阅读"
+                                },
                                 progressPercent = currentProgress,
                                 progressLabel = buildString {
                                     append("${(currentProgress.coerceIn(0f, 1f) * 100).toInt()}%")
@@ -411,19 +431,26 @@ fun ReaderScreen(
                                 .align(Alignment.BottomCenter)
                                 .zIndex(2f)
                         ) {
+                            val nextVolume = BookCollection.nextMember(
+                                collectionMembers,
+                                currentMember?.id.orEmpty()
+                            )
                             ReaderBottomChrome(
-                                hasChapters = book!!.format.isEbook &&
-                                    content.toc.size >= 2,
+                                hasChapters = content.toc.isNotEmpty(),
                                 canPrevChapter = chapterNav.prev != null,
-                                canNextChapter = chapterNav.next != null,
+                                canNextChapter = chapterNav.next != null ||
+                                    (currentProgress >= 0.999f && nextVolume != null),
                                 onPrevChapter = {
                                     chapterNav.prev?.let {
                                         viewModel.jumpTo(it.position)
                                     }
                                 },
                                 onNextChapter = {
-                                    chapterNav.next?.let {
-                                        viewModel.jumpTo(it.position)
+                                    val next = chapterNav.next
+                                    if (next != null) {
+                                        viewModel.jumpTo(next.position)
+                                    } else if (nextVolume != null && viewModel.openNextVolume()) {
+                                        snackMsg = "已进入下一分卷：${nextVolume.title}"
                                     }
                                 },
                                 onOpenToc = {
@@ -432,7 +459,7 @@ fun ReaderScreen(
                                 onOpenSettings = {
                                     sheetKind = SheetKind.SETTINGS
                                 },
-                                showSearch = book!!.format.isEbook || book!!.format == BookFormat.PDF,
+                                showSearch = readingBook!!.format.isEbook || readingBook!!.format == BookFormat.PDF,
                                 onOpenSearch = {
                                     sheetKind = SheetKind.SEARCH
                                 },
@@ -472,7 +499,7 @@ fun ReaderScreen(
             ) {
                 ReaderSettingsPanel(
                     settings = settings,
-                    format = book?.format ?: BookFormat.TXT,
+                    format = readingBook?.format ?: BookFormat.TXT,
                     onChange = viewModel::updateSettings
                 )
                 Spacer(Modifier.height(24.dp))
@@ -526,7 +553,7 @@ fun ReaderScreen(
                     initialTab = if (kind == SheetKind.TOC) 0 else 1,
                     toc = content.toc,
                     bookmarks = bookmarks,
-                    currentPosition = currentPosition.ifBlank { content.initialPosition },
+                    currentPosition = tocPosition,
                     onTocClick = {
                         viewModel.jumpTo(it.position)
                         sheetKind = null
@@ -927,50 +954,14 @@ private data class ChapterNav(
  * 上一章/下一章只在「章」之间跳转，跳过卷标题。
  */
 private fun resolveChapterNav(toc: List<TocEntry>, offset: Int?): ChapterNav {
-    if (toc.isEmpty() || offset == null) {
-        return ChapterNav(null, null, null)
-    }
-    val chapters = toc.mapNotNull { entry ->
-        if (entry.kind == TocKind.VOLUME) return@mapNotNull null
-        val o = (ReaderPosition.parse(entry.position) as? ReaderPosition.CharOffset)?.offset
-            ?: return@mapNotNull null
-        entry to o
-    }.sortedBy { it.second }
-
-    // 若没有任何章条目，退回全部（兼容异常缓存）
-    val starts = chapters.ifEmpty {
-        toc.mapNotNull { entry ->
-            val o = (ReaderPosition.parse(entry.position) as? ReaderPosition.CharOffset)?.offset
-                ?: return@mapNotNull null
-            entry to o
-        }.sortedBy { it.second }
-    }
-    if (starts.isEmpty()) return ChapterNav(null, null, null)
-
-    var idx = starts.indexOfLast { it.second <= offset }
-    if (idx < 0) idx = 0
-    return ChapterNav(
-        prev = starts.getOrNull(idx - 1)?.first,
-        next = starts.getOrNull(idx + 1)?.first,
-        current = starts.getOrNull(idx)?.first
-    )
+    val position = offset?.let { "char:$it" }
+    val nav = TocNavigation.resolveChapterNav(toc, position)
+    return ChapterNav(prev = nav.prev, next = nav.next, current = nav.current)
 }
 
 /** 当前阅读位置对应的目录项下标（含卷），用于目录列表定位。 */
-private fun indexOfCurrentTocEntry(toc: List<TocEntry>, position: String?): Int {
-    if (toc.isEmpty()) return 0
-    val offset = (ReaderPosition.parse(position) as? ReaderPosition.CharOffset)?.offset
-        ?: return 0
-    val starts = toc.mapNotNull { entry ->
-        val o = (ReaderPosition.parse(entry.position) as? ReaderPosition.CharOffset)?.offset
-            ?: return@mapNotNull null
-        o
-    }
-    if (starts.isEmpty()) return 0
-    var idx = starts.indexOfLast { it <= offset }
-    if (idx < 0) idx = 0
-    return idx.coerceIn(0, toc.lastIndex)
-}
+private fun indexOfCurrentTocEntry(toc: List<TocEntry>, position: String?): Int =
+    TocNavigation.indexOfCurrent(toc, position)
 
 @Composable
 private fun PanelSheet(

@@ -37,7 +37,7 @@ data class FolderEntity(
 
 @Entity(
     tableName = "books",
-    indices = [Index("folderId")]
+    indices = [Index("folderId"), Index("collectionId")]
 )
 data class BookEntity(
     @PrimaryKey val id: String,
@@ -54,7 +54,8 @@ data class BookEntity(
     val remoteId: String?,
     val updatedAt: Long,
     val folderId: String? = null,
-    val pdfPassword: String? = null
+    val pdfPassword: String? = null,
+    val collectionId: String? = null
 ) {
     fun toDomain(): Book = Book(
         id = id,
@@ -71,7 +72,8 @@ data class BookEntity(
         remoteId = remoteId,
         updatedAt = updatedAt,
         folderId = folderId,
-        pdfPassword = pdfPassword
+        pdfPassword = pdfPassword,
+        collectionId = collectionId
     )
 
     companion object {
@@ -90,7 +92,8 @@ data class BookEntity(
             remoteId = book.remoteId,
             updatedAt = book.updatedAt,
             folderId = book.folderId,
-            pdfPassword = book.pdfPassword
+            pdfPassword = book.pdfPassword,
+            collectionId = book.collectionId
         )
     }
 }

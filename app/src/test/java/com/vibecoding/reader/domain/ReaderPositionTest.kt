@@ -32,4 +32,23 @@ class ReaderPositionTest {
         assertNull(ReaderPosition.parse("foo:1"))
         assertNull(ReaderPosition.parse("char:abc"))
     }
+
+    @Test
+    fun serializeAndParseCollectionAroundInnerPage() {
+        val pos = ReaderPosition.Collection("member-1", ReaderPosition.PageIndex(7))
+        assertEquals("coll:member-1:page:7", pos.serialize())
+        val parsed = ReaderPosition.parse(pos.serialize())
+        assertTrue(parsed is ReaderPosition.Collection)
+        parsed as ReaderPosition.Collection
+        assertEquals("member-1", parsed.memberId)
+        assertEquals(7, (parsed.inner as ReaderPosition.PageIndex).page)
+    }
+
+    @Test
+    fun serializeAndParseCollectionAroundInnerChar() {
+        val pos = ReaderPosition.Collection("abc", ReaderPosition.CharOffset(42))
+        val parsed = ReaderPosition.parse(pos.serialize()) as ReaderPosition.Collection
+        assertEquals("abc", parsed.memberId)
+        assertEquals(42, (parsed.inner as ReaderPosition.CharOffset).offset)
+    }
 }

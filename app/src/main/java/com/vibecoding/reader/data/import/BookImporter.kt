@@ -193,6 +193,7 @@ class BookImporter(
             BookFormat.EPUB -> "epub"
             BookFormat.PDF -> "pdf"
             BookFormat.DOCX -> "docx"
+            BookFormat.COLLECTION -> error("合集不是可导入的源文件格式")
         }
         val dest = File(dir, "original.$ext")
 
@@ -290,6 +291,7 @@ class BookImporter(
     }
 
     suspend fun ensureBookCover(book: Book): Book = withContext(Dispatchers.IO) {
+        if (book.format == BookFormat.COLLECTION) return@withContext book
         val coverPath = book.coverPath
         if (!coverPath.isNullOrBlank() && File(coverPath).exists()) {
             return@withContext book
@@ -318,9 +320,12 @@ class BookImporter(
      * 并只更新 coverPath 元数据。不改、不删、不重命名源电子书文件。
      */
     suspend fun setCustomCover(book: Book, imageUri: Uri): Book = withContext(Dispatchers.IO) {
-        val dir = CoverGenerator.bookDirOf(book.localPath)
-            ?: error("找不到书籍目录")
-        val sourceBook = File(book.localPath)
+        val dir = if (book.format == BookFormat.COLLECTION) {
+            File(context.filesDir, "books/${book.id}").apply { mkdirs() }
+        } else {
+            CoverGenerator.bookDirOf(book.localPath) ?: error("找不到书籍目录")
+        }
+        val sourceBook = book.localPath.takeIf { it.isNotBlank() }?.let { File(it) }
         val jpegBytes = context.contentResolver.openInputStream(imageUri)?.use { input ->
             decodeAndCompressJpeg(input)
         } ?: error("无法读取该图片")

@@ -42,6 +42,7 @@ object BookLoadGuard {
     fun hardLimitBytes(format: BookFormat?): Long = when (format) {
         BookFormat.TXT -> TXT_HARD_LIMIT_BYTES
         BookFormat.PDF -> PDF_HARD_LIMIT_BYTES
+        BookFormat.COLLECTION -> Long.MAX_VALUE
         else -> HARD_LIMIT_BYTES
     }
 
@@ -89,6 +90,7 @@ object BookLoadGuard {
 
     /** 打开前预检：返回错误文案；null 表示可继续。TXT / PDF 走流式策略，适用独立上限 */
     fun precheck(file: File, format: BookFormat? = null): String? {
+        if (format == BookFormat.COLLECTION) return null
         if (!file.exists()) return "本地文件丢失，请重新导入"
         if (!file.isFile) return "路径不是有效文件"
         val size = file.length()

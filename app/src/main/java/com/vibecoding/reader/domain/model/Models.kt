@@ -4,19 +4,21 @@ package com.vibecoding.reader.domain.model
  * 文档格式。
  * - **电子书** [isEbook]：TXT / MD / EPUB（及 DOCX 流式正文）——共用文本阅读设置与分页体系
  * - **版式文档**：PDF —— 独立全屏渲染与设置
+ * - **虚拟合集** [COLLECTION]：把多本已入库的书收成一条书架入口，不拼接源文件
  */
 enum class BookFormat {
     TXT,
     MD,
     EPUB,
     DOCX,
-    PDF;
+    PDF,
+    COLLECTION;
 
     /** 电子书：可重排、共用背景/字号/行距/翻页模式 */
     val isEbook: Boolean
         get() = when (this) {
             TXT, MD, EPUB, DOCX -> true
-            PDF -> false
+            PDF, COLLECTION -> false
         }
 
     val displayLabel: String
@@ -26,6 +28,7 @@ enum class BookFormat {
             EPUB -> "EPUB"
             DOCX -> "DOCX"
             PDF -> "PDF"
+            COLLECTION -> "合集"
         }
 
     companion object {
@@ -84,7 +87,12 @@ data class Book(
     /** 所属书架文件夹；null 表示在根目录 */
     val folderId: String? = null,
     /** 加密 PDF 的打开密码（本地明文保存，解锁一次后免输入） */
-    val pdfPassword: String? = null
+    val pdfPassword: String? = null,
+    /**
+     * 若不为空，表示这本书是某本虚拟合集的分卷，不在书架列表中单独展示。
+     * 合集书本身 format 为 COLLECTION，此字段为空。
+     */
+    val collectionId: String? = null
 )
 
 /**
@@ -247,6 +255,7 @@ data class ReadingSettings(
  * 统一位置协议：
  * - 电子书：char:{offset}
  * - PDF：page:{index0}
+ * - 虚拟合集：coll:{memberId}:{inner}，inner 仍是上面两种之一
  */
 sealed class ReaderPosition {
     data class CharOffset(val offset: Int) : ReaderPosition() {
@@ -257,11 +266,24 @@ sealed class ReaderPosition {
         override fun serialize(): String = "page:$page"
     }
 
+    data class Collection(val memberId: String, val inner: ReaderPosition) : ReaderPosition() {
+        override fun serialize(): String = "coll:$memberId:${inner.serialize()}"
+    }
+
     abstract fun serialize(): String
 
     companion object {
         fun parse(raw: String?): ReaderPosition? {
             if (raw.isNullOrBlank()) return null
+            if (raw.startsWith("coll:")) {
+                val rest = raw.removePrefix("coll:")
+                val sep = rest.indexOf(':')
+                if (sep <= 0 || sep == rest.lastIndex) return null
+                val memberId = rest.substring(0, sep)
+                val inner = parse(rest.substring(sep + 1)) ?: return null
+                if (inner is Collection) return null
+                return Collection(memberId, inner)
+            }
             val parts = raw.split(":", limit = 2)
             if (parts.size != 2) return null
             val value = parts[1].toIntOrNull() ?: return null

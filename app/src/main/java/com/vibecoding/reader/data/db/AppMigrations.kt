@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  */
 object AppMigrations {
     const val START_VERSION = 1
-    const val CURRENT_VERSION = 8
+    const val CURRENT_VERSION = 9
 
     val V1_DDL: List<String> = listOf(
         """
@@ -87,6 +87,10 @@ object AppMigrations {
         "ALTER TABLE reading_settings ADD COLUMN keepScreenOn INTEGER NOT NULL DEFAULT 1",
         "ALTER TABLE reading_settings ADD COLUMN showStatusOverlay INTEGER NOT NULL DEFAULT 1"
     )
+    val SQL_8_9 = listOf(
+        "ALTER TABLE books ADD COLUMN collectionId TEXT",
+        "CREATE INDEX IF NOT EXISTS index_books_collectionId ON books(collectionId)"
+    )
 
     val MIGRATION_1_2 = sqlMigration(1, 2, SQL_1_2)
     val MIGRATION_2_3 = sqlMigration(2, 3, SQL_2_3)
@@ -95,15 +99,16 @@ object AppMigrations {
     val MIGRATION_5_6 = sqlMigration(5, 6, SQL_5_6)
     val MIGRATION_6_7 = sqlMigration(6, 7, SQL_6_7)
     val MIGRATION_7_8 = sqlMigration(7, 8, SQL_7_8)
+    val MIGRATION_8_9 = sqlMigration(8, 9, SQL_8_9)
 
     val ALL = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
         MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
-        MIGRATION_7_8
+        MIGRATION_7_8, MIGRATION_8_9
     )
 
     val ALL_SQL_IN_ORDER: List<List<String>> = listOf(
-        SQL_1_2, SQL_2_3, SQL_3_4, SQL_4_5, SQL_5_6, SQL_6_7, SQL_7_8
+        SQL_1_2, SQL_2_3, SQL_3_4, SQL_4_5, SQL_5_6, SQL_6_7, SQL_7_8, SQL_8_9
     )
 
     private fun sqlMigration(from: Int, to: Int, statements: List<String>): Migration =
