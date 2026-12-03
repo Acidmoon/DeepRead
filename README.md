@@ -1,6 +1,6 @@
 # Reader — Android 平板阅读器
 
-本地优先的 Android 平板阅读器（也适配手机），支持书架、书签、全文搜索，以及 TXT / Markdown / EPUB / DOCX / PDF。当前版本 0.2.8。
+本地优先的 Android 平板阅读器（也适配手机），支持书架、书签、全文搜索，以及 TXT / Markdown / EPUB / DOCX / PDF。当前版本 0.2.9。
 
 ## 功能
 
@@ -40,7 +40,7 @@
 
 release 包默认开启混淆。若未提供正式签名密钥，会使用 debug 签名以便本机安装，**这不是正式发布签名**。如需正式签名，在仓库根目录或 `app/` 下放置已被 git 忽略的 `key.properties`（`storeFile` / `storePassword` / `keyAlias` / `keyPassword`），不要把密钥提交进仓库。已经用 debug 签名安装过的包，换成新密钥后将无法覆盖升级。
 
-正式版支持从本仓库的 GitHub Releases 检查并安装更新（侧载分发）。详情见 [docs/github-release-updates.md](docs/github-release-updates.md)。当前 0.2.8 / versionCode 13 通过本仓库已发布的 GitHub Release（APK + `update.json`）检查更新。不要把 CI 里 debug 签名的 fallback 包当作更新资产。若以后上架 Google Play，不能使用本应用内自更新权限方案。检查更新需要设备能访问 GitHub。
+正式版支持从本仓库的 GitHub Releases 检查并安装更新（侧载分发）。详情见 [docs/github-release-updates.md](docs/github-release-updates.md)。当前 0.2.9 / versionCode 14 通过本仓库已发布的 GitHub Release（APK + `update.json`）检查更新。不要把 CI 里 debug 签名的 fallback 包当作更新资产。若以后上架 Google Play，不能使用本应用内自更新权限方案。检查更新需要设备能访问 GitHub。
 
 ## 单元测试
 
