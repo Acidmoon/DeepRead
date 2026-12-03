@@ -70,6 +70,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import androidx.compose.runtime.collectAsState
 import com.vibecoding.reader.ui.common.ReadingLayout
+import com.vibecoding.reader.ui.common.contrastOn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
@@ -194,9 +195,11 @@ fun PdfReader(
         when {
             error != null -> {
                 Text(
-                    text = error ?: "错误",
-                    color = Color.White,
-                    modifier = Modifier.align(Alignment.Center)
+                    text = error ?: "无法打开 PDF",
+                    color = contrastOn(bg),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 32.dp)
                 )
             }
             !ready || pageCount <= 0 || pdfEngine == null -> {

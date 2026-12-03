@@ -88,16 +88,16 @@ fun EbookImageView(
             ) {
                 Text(
                     text = alt.ifBlank { "图片无法加载" },
-                    color = textColor.copy(alpha = 0.55f),
+                    color = textColor.copy(alpha = 0.72f),
                     fontSize = 13.sp
                 )
             }
         }
         if (alt.isNotBlank()) {
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = alt,
-                color = textColor.copy(alpha = 0.5f),
+                color = textColor.copy(alpha = 0.68f),
                 fontSize = 12.sp
             )
         }

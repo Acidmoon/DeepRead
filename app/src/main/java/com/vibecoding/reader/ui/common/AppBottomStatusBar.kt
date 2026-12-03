@@ -95,8 +95,11 @@ fun AppBottomStatusBar(
         Text(
             text = leftText,
             color = fg,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                fontFeatureSettings = "tnum"
+            ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
@@ -105,24 +108,25 @@ fun AppBottomStatusBar(
         )
         Text(
             text = buildString {
-                if (battery >= 0) append("电量 $battery%  ")
-                else append("电量 --  ")
+                if (battery >= 0) append("$battery% · ")
                 append(nowText)
             },
             color = fg,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                fontFeatureSettings = "tnum"
+            ),
             maxLines = 1
         )
     }
 }
 
-/** 浅色背景用近黑字，深色背景用近白字。 */
 fun contrastOn(background: Color): Color {
     return if (background.luminance() > 0.5f) {
-        Color.Black.copy(alpha = 0.82f)
+        Color(0xFF1C1C1E).copy(alpha = 0.72f)
     } else {
-        Color.White.copy(alpha = 0.92f)
+        Color(0xFFECEDF0).copy(alpha = 0.78f)
     }
 }
 

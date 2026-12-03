@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -421,8 +422,11 @@ private fun PagedTextReader(
                     }
                     Text(
                         text = label,
-                        color = Color(settings.textColor).copy(alpha = 0.45f),
-                        fontSize = 12.sp,
+                        color = Color(settings.textColor).copy(alpha = 0.68f),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 12.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
                         modifier = Modifier.align(Alignment.CenterHorizontally)
                     )
                 }
@@ -582,11 +586,12 @@ private fun VerticalScrollReader(
                 item(key = "chapter-title") {
                     Text(
                         text = chapter?.title.orEmpty(),
-                        color = Color(settings.textColor).copy(alpha = 0.5f),
+                        color = Color(settings.textColor).copy(alpha = 0.68f),
                         fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 12.dp)
+                            .padding(bottom = 14.dp)
                     )
                 }
             }
@@ -611,32 +616,43 @@ private fun VerticalScrollReader(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val hasPrev = chapterIndex > 0
+                        val hasNext = chapterIndex < chapters.lastIndex
                         TextButton(
                             onClick = {
-                                if (chapterIndex > 0) {
+                                if (hasPrev) {
                                     chapterIndex--
                                     pendingScrollOffset = chapters[chapterIndex].start
                                 }
                             },
-                            enabled = chapterIndex > 0
+                            enabled = hasPrev
                         ) {
-                            Text("‹ 上一章", color = Color(settings.textColor))
+                            Text(
+                                "‹ 上一章",
+                                color = Color(settings.textColor).copy(alpha = if (hasPrev) 0.9f else 0.35f)
+                            )
                         }
                         Text(
                             text = "${chapterIndex + 1} / ${chapters.size}",
-                            color = Color(settings.textColor).copy(alpha = 0.45f),
-                            fontSize = 12.sp
+                            color = Color(settings.textColor).copy(alpha = 0.68f),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = 12.sp,
+                                fontFeatureSettings = "tnum"
+                            )
                         )
                         TextButton(
                             onClick = {
-                                if (chapterIndex < chapters.lastIndex) {
+                                if (hasNext) {
                                     chapterIndex++
                                     pendingScrollOffset = chapters[chapterIndex].start
                                 }
                             },
-                            enabled = chapterIndex < chapters.lastIndex
+                            enabled = hasNext
                         ) {
-                            Text("下一章 ›", color = Color(settings.textColor))
+                            Text(
+                                "下一章 ›",
+                                color = Color(settings.textColor).copy(alpha = if (hasNext) 0.9f else 0.35f)
+                            )
                         }
                     }
                     Spacer(Modifier.height(16.dp))

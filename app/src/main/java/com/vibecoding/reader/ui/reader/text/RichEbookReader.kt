@@ -17,7 +17,15 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -444,8 +452,11 @@ private fun RichHorizontal(
                     }
                     Text(
                         text = "${page + 1} / ${pages.size}",
-                        color = textColor.copy(alpha = 0.45f),
-                        fontSize = 12.sp,
+                        color = textColor.copy(alpha = 0.68f),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 12.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
                         modifier = Modifier.align(Alignment.CenterHorizontally)
                     )
                 }
@@ -505,18 +516,31 @@ private fun EbookBlockItem(
             )
         }
         is EbookBlock.Quote -> {
-            Text(
-                text = block.text,
-                color = textColor.copy(alpha = 0.8f),
-                fontSize = settings.fontSizeSp.sp,
-                fontFamily = FontFamily.Serif,
-                lineHeight = (settings.fontSizeSp * settings.lineSpacingMultiplier).sp,
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 6.dp, horizontal = 12.dp)
-                    .background(textColor.copy(alpha = 0.06f))
-                    .padding(12.dp)
-            )
+                    .padding(vertical = 8.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(textColor.copy(alpha = 0.05f))
+                    .height(IntrinsicSize.Min)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .fillMaxHeight()
+                        .background(textColor.copy(alpha = 0.35f))
+                )
+                Text(
+                    text = block.text,
+                    color = textColor.copy(alpha = 0.86f),
+                    fontSize = settings.fontSizeSp.sp,
+                    fontFamily = FontFamily.Serif,
+                    lineHeight = (settings.fontSizeSp * settings.lineSpacingMultiplier).sp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+            }
         }
         is EbookBlock.Code -> {
             Text(
@@ -524,12 +548,18 @@ private fun EbookBlockItem(
                 color = textColor,
                 fontSize = (settings.fontSizeSp * 0.9f).sp,
                 fontFamily = FontFamily.Monospace,
-                lineHeight = (settings.fontSizeSp * 1.35f).sp,
+                lineHeight = (settings.fontSizeSp * 1.4f).sp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 8.dp)
-                    .background(textColor.copy(alpha = 0.08f))
-                    .padding(12.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(textColor.copy(alpha = 0.06f))
+                    .border(
+                        width = 1.dp,
+                        color = textColor.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(8.dp)
+                    )
+                    .padding(14.dp)
             )
         }
         is EbookBlock.Image -> {
