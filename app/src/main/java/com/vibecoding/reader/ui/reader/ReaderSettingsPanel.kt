@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,26 +36,28 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.vibecoding.reader.domain.model.BookFormat
 import com.vibecoding.reader.domain.model.DefaultThemePresets
 import com.vibecoding.reader.domain.model.PageTurnMode
 import com.vibecoding.reader.domain.model.ReadingSettings
 import com.vibecoding.reader.domain.reader.AutoPageTurn
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -82,12 +85,23 @@ fun ReaderSettingsPanel(
     settings: ReadingSettings,
     format: BookFormat,
     onChange: (ReadingSettings) -> Unit,
+    onResetDefaults: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (format.isEbook) {
-        TextSettingsPanel(settings, onChange, modifier)
+        TextSettingsPanel(
+            settings = settings,
+            onChange = onChange,
+            onResetDefaults = onResetDefaults,
+            modifier = modifier
+        )
     } else {
-        PdfSettingsPanel(settings, onChange, modifier)
+        PdfSettingsPanel(
+            settings = settings,
+            onChange = onChange,
+            onResetDefaults = onResetDefaults,
+            modifier = modifier
+        )
     }
 }
 
@@ -95,147 +109,173 @@ fun ReaderSettingsPanel(
 private fun TextSettingsPanel(
     settings: ReadingSettings,
     onChange: (ReadingSettings) -> Unit,
+    onResetDefaults: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var selectedTab by remember { mutableIntStateOf(0) }
+    val tabs = remember { listOf("排版", "翻页", "更多") }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            .heightIn(max = 420.dp)
             .navigationBarsPadding()
             .padding(horizontal = 16.dp)
-            .padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(bottom = 14.dp)
     ) {
-        Text(
-            text = "阅读设置",
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(horizontal = 4.dp)
+        SettingsPanelHeader(
+            title = "阅读设置",
+            scopeSubtitle = "应用于全部电子书",
+            onResetDefaults = onResetDefaults
         )
+        Spacer(Modifier.height(10.dp))
+        SettingsTabBar(
+            tabs = tabs,
+            selectedIndex = selectedTab,
+            onSelect = { selectedTab = it }
+        )
+        Spacer(Modifier.height(12.dp))
 
-        LiveSpecimenCard(settings = settings)
-
-        SettingsGroupCard(title = "纸面与排版") {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                Text(
-                    text = "纸面主题",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium
-                )
-                Spacer(Modifier.height(10.dp))
-                EbookThemeSwatchRow(settings = settings, onChange = onChange)
-            }
-
-            SettingsDivider()
-
-            val fontSize = settings.fontSizeSp.roundToInt().coerceIn(14, 32)
-            StepperSliderRow(
-                label = "字号",
-                valueText = "$fontSize sp",
-                value = fontSize.toFloat(),
-                valueRange = 14f..32f,
-                steps = 17,
-                canDecrease = fontSize > 14,
-                canIncrease = fontSize < 32,
-                decreaseDesc = "减小字号",
-                increaseDesc = "增大字号",
-                onDecrease = { onChange(settings.copy(fontSizeSp = (fontSize - 1).coerceAtLeast(14).toFloat())) },
-                onIncrease = { onChange(settings.copy(fontSizeSp = (fontSize + 1).coerceAtMost(32).toFloat())) },
-                onValueChange = { onChange(settings.copy(fontSizeSp = it.roundToInt().toFloat())) }
-            )
-
-            SettingsDivider()
-
-            val lineSpacing = (settings.lineSpacingMultiplier * 10f).roundToInt() / 10f
-            StepperSliderRow(
-                label = "行距",
-                valueText = "${"%.1f".format(lineSpacing)}×",
-                value = lineSpacing.coerceIn(1.2f, 2.4f),
-                valueRange = 1.2f..2.4f,
-                steps = 11,
-                canDecrease = lineSpacing > 1.21f,
-                canIncrease = lineSpacing < 2.39f,
-                decreaseDesc = "减小行距",
-                increaseDesc = "增大行距",
-                onDecrease = {
-                    val next = ((lineSpacing * 10f).roundToInt() - 1).coerceAtLeast(12) / 10f
-                    onChange(settings.copy(lineSpacingMultiplier = next))
-                },
-                onIncrease = {
-                    val next = ((lineSpacing * 10f).roundToInt() + 1).coerceAtMost(24) / 10f
-                    onChange(settings.copy(lineSpacingMultiplier = next))
-                },
-                onValueChange = {
-                    val rounded = (it * 10f).roundToInt().coerceIn(12, 24) / 10f
-                    onChange(settings.copy(lineSpacingMultiplier = rounded))
-                }
-            )
-
-            SettingsDivider()
-
-            val activeMarginIdx = MarginPresets.indices.minByOrNull { idx ->
-                abs(MarginPresets[idx].horizontalDp - settings.horizontalPaddingDp)
-            } ?: 1
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "版心边距",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = "${settings.horizontalPaddingDp.roundToInt()} dp",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                SegmentedChoiceRow(
-                    options = MarginPresets.map { it.label },
-                    selectedIndex = activeMarginIdx,
-                    onSelect = { idx ->
-                        val preset = MarginPresets[idx]
-                        onChange(
-                            settings.copy(
-                                horizontalPaddingDp = preset.horizontalDp,
-                                verticalPaddingDp = preset.verticalDp
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            when (selectedTab) {
+                0 -> {
+                    SettingsGroupCard {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                            Text(
+                                text = "纸面主题",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
                             )
+                            Spacer(Modifier.height(8.dp))
+                            EbookThemeSwatchRow(settings = settings, onChange = onChange)
+                        }
+
+                        SettingsDivider()
+
+                        val fontSize = settings.fontSizeSp.roundToInt().coerceIn(14, 32)
+                        StepperSliderRow(
+                            label = "字号",
+                            valueText = "$fontSize 号",
+                            value = fontSize.toFloat(),
+                            valueRange = 14f..32f,
+                            steps = 17,
+                            canDecrease = fontSize > 14,
+                            canIncrease = fontSize < 32,
+                            decreaseDesc = "减小字号",
+                            increaseDesc = "增大字号",
+                            onDecrease = {
+                                onChange(settings.copy(fontSizeSp = (fontSize - 1).coerceAtLeast(14).toFloat()))
+                            },
+                            onIncrease = {
+                                onChange(settings.copy(fontSizeSp = (fontSize + 1).coerceAtMost(32).toFloat()))
+                            },
+                            onValueChange = {
+                                onChange(settings.copy(fontSizeSp = it.roundToInt().coerceIn(14, 32).toFloat()))
+                            }
+                        )
+
+                        SettingsDivider()
+
+                        val lineSpacing = (settings.lineSpacingMultiplier * 10f).roundToInt() / 10f
+                        StepperSliderRow(
+                            label = "行距",
+                            valueText = String.format(Locale.US, "%.1f×", lineSpacing),
+                            value = lineSpacing.coerceIn(1.2f, 2.4f),
+                            valueRange = 1.2f..2.4f,
+                            steps = 11,
+                            canDecrease = lineSpacing > 1.21f,
+                            canIncrease = lineSpacing < 2.39f,
+                            decreaseDesc = "减小行距",
+                            increaseDesc = "增大行距",
+                            onDecrease = {
+                                val next = ((lineSpacing * 10f).roundToInt() - 1).coerceAtLeast(12) / 10f
+                                onChange(settings.copy(lineSpacingMultiplier = next))
+                            },
+                            onIncrease = {
+                                val next = ((lineSpacing * 10f).roundToInt() + 1).coerceAtMost(24) / 10f
+                                onChange(settings.copy(lineSpacingMultiplier = next))
+                            },
+                            onValueChange = {
+                                val rounded = (it * 10f).roundToInt().coerceIn(12, 24) / 10f
+                                onChange(settings.copy(lineSpacingMultiplier = rounded))
+                            }
+                        )
+
+                        SettingsDivider()
+
+                        val activeMarginIdx = MarginPresets.indices.minByOrNull { idx ->
+                            abs(MarginPresets[idx].horizontalDp - settings.horizontalPaddingDp)
+                        } ?: 1
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "版心边距",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = MarginPresets[activeMarginIdx].label,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            SegmentedChoiceRow(
+                                options = MarginPresets.map { it.label },
+                                selectedIndex = activeMarginIdx,
+                                onSelect = { idx ->
+                                    val preset = MarginPresets[idx]
+                                    onChange(
+                                        settings.copy(
+                                            horizontalPaddingDp = preset.horizontalDp,
+                                            verticalPaddingDp = preset.verticalDp
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+                1 -> {
+                    SettingsGroupCard(footer = pageTurnHint(settings.pageTurnMode)) {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                            Text(
+                                text = "翻页方式",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            PageTurnModeGrid(
+                                selected = settings.pageTurnMode,
+                                onSelect = { onChange(settings.copy(pageTurnMode = it)) }
+                            )
+                        }
+                    }
+
+                    SettingsGroupCard {
+                        AutoPageTurnSection(
+                            settings = settings,
+                            isVerticalMode = settings.pageTurnMode == PageTurnMode.VERTICAL,
+                            isPdf = false,
+                            onChange = onChange
                         )
                     }
-                )
+                }
+                else -> {
+                    ReadingComfortCard(settings = settings, onChange = onChange)
+                }
             }
         }
-
-        SettingsGroupCard(
-            title = "翻页与自动阅读",
-            footer = pageTurnHint(settings.pageTurnMode)
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                Text(
-                    text = "翻页方式",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium
-                )
-                Spacer(Modifier.height(10.dp))
-                PageTurnModeGrid(
-                    selected = settings.pageTurnMode,
-                    onSelect = { onChange(settings.copy(pageTurnMode = it)) }
-                )
-            }
-
-            SettingsDivider()
-
-            AutoPageTurnSection(
-                settings = settings,
-                isVerticalMode = settings.pageTurnMode == PageTurnMode.VERTICAL,
-                onChange = onChange
-            )
-        }
-
-        ReadingComfortCard(settings = settings, onChange = onChange)
     }
 }
 
@@ -243,133 +283,205 @@ private fun TextSettingsPanel(
 private fun PdfSettingsPanel(
     settings: ReadingSettings,
     onChange: (ReadingSettings) -> Unit,
+    onResetDefaults: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var selectedTab by remember { mutableIntStateOf(0) }
+    val tabs = remember { listOf("阅读", "更多") }
     val isHorizontal = settings.pdfPageTurnMode != PageTurnMode.VERTICAL
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            .heightIn(max = 420.dp)
             .navigationBarsPadding()
             .padding(horizontal = 16.dp)
-            .padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(bottom = 14.dp)
     ) {
-        Column(modifier = Modifier.padding(horizontal = 4.dp)) {
-            Text(
-                text = "PDF 设置",
-                style = MaterialTheme.typography.titleMedium
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "按原版式渲染，支持双指缩放查看细节。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+        SettingsPanelHeader(
+            title = "PDF 设置",
+            scopeSubtitle = "应用于全部 PDF",
+            onResetDefaults = onResetDefaults
+        )
+        Spacer(Modifier.height(10.dp))
+        SettingsTabBar(
+            tabs = tabs,
+            selectedIndex = selectedTab,
+            onSelect = { selectedTab = it }
+        )
+        Spacer(Modifier.height(12.dp))
 
-        SettingsGroupCard(
-            title = "翻页与方向",
-            footer = pageTurnHint(settings.pdfPageTurnMode)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                Text(
-                    text = "翻页方式",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium
-                )
-                Spacer(Modifier.height(10.dp))
-                PageTurnModeGrid(
-                    selected = settings.pdfPageTurnMode,
-                    onSelect = { onChange(settings.copy(pdfPageTurnMode = it)) }
-                )
-            }
-
-            AnimatedVisibility(visible = isHorizontal) {
-                Column {
-                    SettingsDivider()
-                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            if (selectedTab == 0) {
+                SettingsGroupCard(footer = pageTurnHint(settings.pdfPageTurnMode)) {
+                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                         Text(
-                            text = "阅读方向",
+                            text = "翻页方式",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium
                         )
-                        Spacer(Modifier.height(10.dp))
-                        SegmentedChoiceRow(
-                            options = listOf("从左往右", "从右往左（日漫）"),
-                            selectedIndex = if (settings.pdfRightToLeft) 1 else 0,
-                            onSelect = { idx ->
-                                onChange(settings.copy(pdfRightToLeft = idx == 1))
-                            }
+                        Spacer(Modifier.height(8.dp))
+                        PageTurnModeGrid(
+                            selected = settings.pdfPageTurnMode,
+                            onSelect = { onChange(settings.copy(pdfPageTurnMode = it)) }
                         )
                     }
+
+                    AnimatedVisibility(visible = isHorizontal) {
+                        Column {
+                            SettingsDivider()
+                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "阅读方向",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = "对全部 PDF 生效",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                SegmentedChoiceRow(
+                                    options = listOf("从左往右", "从右往左（日漫）"),
+                                    selectedIndex = if (settings.pdfRightToLeft) 1 else 0,
+                                    onSelect = { idx ->
+                                        onChange(settings.copy(pdfRightToLeft = idx == 1))
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    SettingsDivider()
+
+                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                        Text(
+                            text = "页边背景",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        PdfBgSwatchRow(settings = settings, onChange = onChange)
+                    }
                 }
+            } else {
+                SettingsGroupCard {
+                    AutoPageTurnSection(
+                        settings = settings,
+                        isVerticalMode = settings.pdfPageTurnMode == PageTurnMode.VERTICAL,
+                        isPdf = true,
+                        onChange = onChange
+                    )
+                }
+
+                ReadingComfortCard(settings = settings, onChange = onChange)
             }
         }
-
-        SettingsGroupCard(title = "页边背景") {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                PdfBgSwatchRow(settings = settings, onChange = onChange)
-            }
-        }
-
-        SettingsGroupCard(title = "自动翻页") {
-            AutoPageTurnSection(
-                settings = settings,
-                isVerticalMode = settings.pdfPageTurnMode == PageTurnMode.VERTICAL,
-                onChange = onChange
-            )
-        }
-
-        ReadingComfortCard(settings = settings, onChange = onChange)
     }
 }
 
 @Composable
-private fun LiveSpecimenCard(settings: ReadingSettings) {
-    val bg = Color(settings.backgroundColor)
-    val fg = Color(settings.textColor)
-    val activePresetName = DefaultThemePresets.firstOrNull {
-        it.backgroundColor == settings.backgroundColor && it.textColor == settings.textColor
-    }?.name ?: "自定义"
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = bg,
-        border = BorderStroke(1.dp, fg.copy(alpha = 0.16f))
+private fun SettingsPanelHeader(
+    title: String,
+    scopeSubtitle: String,
+    onResetDefaults: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = settings.horizontalPaddingDp.dp,
-                    end = settings.horizontalPaddingDp.dp,
-                    top = 14.dp,
-                    bottom = 12.dp
-                )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = scopeSubtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        TextButton(
+            onClick = onResetDefaults,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
         ) {
             Text(
-                text = "山一程，水一程，身向榆关那畔行，夜深千帐灯。",
-                color = fg,
-                fontFamily = FontFamily.Serif,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontSize = TextUnit(settings.fontSizeSp, TextUnitType.Sp),
-                    lineHeight = TextUnit(
-                        settings.fontSizeSp * settings.lineSpacingMultiplier,
-                        TextUnitType.Sp
-                    )
-                ),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                text = "恢复默认",
+                style = MaterialTheme.typography.labelLarge
             )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "$activePresetName · ${settings.fontSizeSp.roundToInt()} sp · ${"%.1f".format(settings.lineSpacingMultiplier)}×",
-                color = fg.copy(alpha = 0.68f),
-                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
-            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsTabBar(
+    tabs: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            tabs.forEachIndexed { idx, label ->
+                val selected = idx == selectedIndex
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .selectable(
+                            selected = selected,
+                            role = Role.Tab,
+                            onClick = { onSelect(idx) }
+                        ),
+                    shape = RoundedCornerShape(11.dp),
+                    color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                    border = if (selected) {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                    } else {
+                        null
+                    }
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -434,6 +546,13 @@ private fun ThemeSwatchItem(
     modifier: Modifier = Modifier
 ) {
     val checkTint = if (swatchColor.luminance() > 0.45f) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
+    val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.35f
+    val unselectedBorderAlpha = when {
+        darkSurface && swatchColor.luminance() < 0.15f -> 0.82f
+        darkSurface -> 0.68f
+        else -> 0.55f
+    }
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
@@ -455,9 +574,9 @@ private fun ThemeSwatchItem(
                     .clip(CircleShape)
                     .background(swatchColor)
                     .border(
-                        width = if (selected) 2.5.dp else 1.dp,
+                        width = if (selected) 2.5.dp else 1.2.dp,
                         color = if (selected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
+                        else MaterialTheme.colorScheme.outline.copy(alpha = unselectedBorderAlpha),
                         shape = CircleShape
                     ),
                 contentAlignment = Alignment.Center
@@ -487,17 +606,19 @@ private fun ThemeSwatchItem(
 
 @Composable
 private fun SettingsGroupCard(
-    title: String,
+    title: String? = null,
     footer: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
-        )
+        if (!title.isNullOrBlank()) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 6.dp, bottom = 6.dp)
+            )
+        }
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -520,7 +641,7 @@ private fun SettingsGroupCard(
 @Composable
 private fun SettingsDivider() {
     HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 16.dp),
+        modifier = Modifier.padding(horizontal = 14.dp),
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     )
 }
@@ -543,48 +664,60 @@ private fun StepperSliderRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 6.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.weight(1f)
+                fontWeight = FontWeight.Medium
             )
             Text(
                 text = valueText,
                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.width(4.dp))
-            IconButton(onClick = onDecrease, enabled = canDecrease) {
+        }
+        Spacer(Modifier.height(2.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            IconButton(
+                onClick = onDecrease,
+                enabled = canDecrease,
+                modifier = Modifier.size(48.dp)
+            ) {
                 Icon(
                     imageVector = Icons.Default.Remove,
                     contentDescription = decreaseDesc,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
-            IconButton(onClick = onIncrease, enabled = canIncrease) {
+            Slider(
+                value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+                onValueChange = onValueChange,
+                valueRange = valueRange,
+                steps = steps,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(
+                onClick = onIncrease,
+                enabled = canIncrease,
+                modifier = Modifier.size(48.dp)
+            ) {
                 Icon(
                     imageVector = Icons.Default.Add,
                     contentDescription = increaseDesc,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
-        Slider(
-            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
-            onValueChange = onValueChange,
-            valueRange = valueRange,
-            steps = steps,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(end = 8.dp)
-        )
     }
 }
 
@@ -611,7 +744,7 @@ private fun SegmentedChoiceRow(
                 Surface(
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 42.dp)
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(9.dp))
                         .selectable(
                             selected = selected,
@@ -653,8 +786,8 @@ private fun PageTurnModeGrid(
     onSelect: (PageTurnMode) -> Unit
 ) {
     val rows = listOf(
-        listOf(PageTurnMode.VERTICAL to "上下滚动", PageTurnMode.SLIDE to "左右滑动"),
-        listOf(PageTurnMode.BOTH to "滑动+菜单", PageTurnMode.TAP to "仅菜单")
+        listOf(PageTurnMode.VERTICAL to "上下滚动", PageTurnMode.BOTH to "滑动+点按"),
+        listOf(PageTurnMode.SLIDE to "仅左右滑动", PageTurnMode.TAP to "仅点按翻页")
     )
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         rows.forEach { rowItems ->
@@ -686,7 +819,7 @@ private fun PageTurnModeGrid(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -697,7 +830,7 @@ private fun PageTurnModeGrid(
                                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(Modifier.width(6.dp))
+                                Spacer(Modifier.width(5.dp))
                             }
                             Text(
                                 text = label,
@@ -718,76 +851,86 @@ private fun PageTurnModeGrid(
 
 private fun pageTurnHint(mode: PageTurnMode): String = when (mode) {
     PageTurnMode.VERTICAL -> "上下连续滚动阅读，轻点屏幕中央唤起菜单。"
-    PageTurnMode.SLIDE -> "左右滑动翻页，轻点屏幕中央唤起菜单。"
-    PageTurnMode.BOTH -> "左右滑动翻页，轻点屏幕中央唤起菜单。"
-    PageTurnMode.TAP -> "禁用左右滑动翻页以防误触，仅轻点中央唤起菜单。"
+    PageTurnMode.BOTH -> "左右滑动或点按左右与底部翻页，轻点中央唤起菜单。"
+    PageTurnMode.SLIDE -> "仅左右滑动翻页防误点，轻点屏幕中央唤起菜单。"
+    PageTurnMode.TAP -> "单手点按左侧上一页、右侧或底部下一页，轻点中央唤起菜单。"
 }
 
 @Composable
 private fun AutoPageTurnSection(
     settings: ReadingSettings,
     isVerticalMode: Boolean,
+    isPdf: Boolean,
     onChange: (ReadingSettings) -> Unit
 ) {
     ReadingToggleRow(
         label = "自动翻页",
-        subtitle = "阅读时双击屏幕也可随时开关",
+        subtitle = "开启后自动前进，轻点屏幕提示即可随时停止",
         checked = settings.autoPageTurnEnabled,
         onCheckedChange = { onChange(settings.copy(autoPageTurnEnabled = it)) }
     )
 
-    SettingsDivider()
-
-    if (isVerticalMode) {
-        val speed = (AutoPageTurn.clampLinesPerSec(settings.autoScrollLinesPerSec) * 10f)
-            .roundToInt() / 10f
-        StepperSliderRow(
-            label = "竖滑速度",
-            valueText = "${"%.1f".format(speed)} 行/秒",
-            value = speed,
-            valueRange = AutoPageTurn.MIN_LINES_PER_SEC..AutoPageTurn.MAX_LINES_PER_SEC,
-            steps = 22,
-            canDecrease = speed > AutoPageTurn.MIN_LINES_PER_SEC + 0.05f,
-            canIncrease = speed < AutoPageTurn.MAX_LINES_PER_SEC - 0.05f,
-            decreaseDesc = "减慢滚动速度",
-            increaseDesc = "加快滚动速度",
-            onDecrease = {
-                val next = AutoPageTurn.clampLinesPerSec(((speed * 10f).roundToInt() - 2) / 10f)
-                onChange(settings.copy(autoScrollLinesPerSec = next))
-            },
-            onIncrease = {
-                val next = AutoPageTurn.clampLinesPerSec(((speed * 10f).roundToInt() + 2) / 10f)
-                onChange(settings.copy(autoScrollLinesPerSec = next))
-            },
-            onValueChange = { v ->
-                val rounded = (AutoPageTurn.clampLinesPerSec(v) * 10f).roundToInt() / 10f
-                onChange(settings.copy(autoScrollLinesPerSec = rounded))
+    AnimatedVisibility(visible = settings.autoPageTurnEnabled) {
+        Column {
+            SettingsDivider()
+            if (isVerticalMode) {
+                val speed = (AutoPageTurn.clampLinesPerSec(settings.autoScrollLinesPerSec) * 10f)
+                    .roundToInt() / 10f
+                val valueText = if (isPdf) {
+                    String.format(Locale.US, "%.1f×", speed)
+                } else {
+                    String.format(Locale.US, "%.1f 行/秒", speed)
+                }
+                StepperSliderRow(
+                    label = "自动滚动速度",
+                    valueText = valueText,
+                    value = speed,
+                    valueRange = AutoPageTurn.MIN_LINES_PER_SEC..AutoPageTurn.MAX_LINES_PER_SEC,
+                    steps = 0,
+                    canDecrease = speed > AutoPageTurn.MIN_LINES_PER_SEC + 0.05f,
+                    canIncrease = speed < AutoPageTurn.MAX_LINES_PER_SEC - 0.05f,
+                    decreaseDesc = "减慢滚动速度",
+                    increaseDesc = "加快滚动速度",
+                    onDecrease = {
+                        val next = AutoPageTurn.clampLinesPerSec(((speed * 10f).roundToInt() - 1) / 10f)
+                        onChange(settings.copy(autoScrollLinesPerSec = next))
+                    },
+                    onIncrease = {
+                        val next = AutoPageTurn.clampLinesPerSec(((speed * 10f).roundToInt() + 1) / 10f)
+                        onChange(settings.copy(autoScrollLinesPerSec = next))
+                    },
+                    onValueChange = { v ->
+                        val snapped = AutoPageTurn.clampLinesPerSec((v * 10f).roundToInt() / 10f)
+                        onChange(settings.copy(autoScrollLinesPerSec = snapped))
+                    }
+                )
+            } else {
+                val interval = AutoPageTurn.clampIntervalSec(settings.autoPageIntervalSec).roundToInt()
+                StepperSliderRow(
+                    label = "分页间隔",
+                    valueText = "$interval 秒",
+                    value = interval.toFloat(),
+                    valueRange = AutoPageTurn.MIN_INTERVAL_SEC..AutoPageTurn.MAX_INTERVAL_SEC,
+                    steps = 0,
+                    canDecrease = interval > AutoPageTurn.MIN_INTERVAL_SEC.roundToInt(),
+                    canIncrease = interval < AutoPageTurn.MAX_INTERVAL_SEC.roundToInt(),
+                    decreaseDesc = "缩短翻页间隔",
+                    increaseDesc = "延长翻页间隔",
+                    onDecrease = {
+                        val next = AutoPageTurn.clampIntervalSec((interval - 1).toFloat())
+                        onChange(settings.copy(autoPageIntervalSec = next))
+                    },
+                    onIncrease = {
+                        val next = AutoPageTurn.clampIntervalSec((interval + 1).toFloat())
+                        onChange(settings.copy(autoPageIntervalSec = next))
+                    },
+                    onValueChange = { v ->
+                        val snapped = AutoPageTurn.clampIntervalSec(v.roundToInt().toFloat())
+                        onChange(settings.copy(autoPageIntervalSec = snapped))
+                    }
+                )
             }
-        )
-    } else {
-        val interval = AutoPageTurn.clampIntervalSec(settings.autoPageIntervalSec).roundToInt()
-        StepperSliderRow(
-            label = "分页间隔",
-            valueText = "$interval 秒",
-            value = interval.toFloat(),
-            valueRange = AutoPageTurn.MIN_INTERVAL_SEC..AutoPageTurn.MAX_INTERVAL_SEC,
-            steps = 28,
-            canDecrease = interval > AutoPageTurn.MIN_INTERVAL_SEC.roundToInt(),
-            canIncrease = interval < AutoPageTurn.MAX_INTERVAL_SEC.roundToInt(),
-            decreaseDesc = "缩短翻页间隔",
-            increaseDesc = "延长翻页间隔",
-            onDecrease = {
-                val next = AutoPageTurn.clampIntervalSec((interval - 1).toFloat())
-                onChange(settings.copy(autoPageIntervalSec = next))
-            },
-            onIncrease = {
-                val next = AutoPageTurn.clampIntervalSec((interval + 1).toFloat())
-                onChange(settings.copy(autoPageIntervalSec = next))
-            },
-            onValueChange = { v ->
-                onChange(settings.copy(autoPageIntervalSec = AutoPageTurn.clampIntervalSec(v.roundToInt().toFloat())))
-            }
-        )
+        }
     }
 }
 
@@ -796,10 +939,15 @@ private fun ReadingComfortCard(
     settings: ReadingSettings,
     onChange: (ReadingSettings) -> Unit
 ) {
-    SettingsGroupCard(title = "阅读体验") {
+    val keepScreenSubtitle = if (settings.autoPageTurnEnabled && !settings.keepScreenOn) {
+        "当前因自动翻页开启，屏幕已临时保持常亮"
+    } else {
+        "阅读时不自动熄屏"
+    }
+    SettingsGroupCard {
         ReadingToggleRow(
-            label = "阅读时保持亮屏",
-            subtitle = "自动翻页开启时默认保持亮屏",
+            label = "保持屏幕常亮",
+            subtitle = keepScreenSubtitle,
             checked = settings.keepScreenOn,
             onCheckedChange = { onChange(settings.copy(keepScreenOn = it)) }
         )
@@ -823,13 +971,13 @@ private fun ReadingToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 54.dp)
             .toggleable(
                 value = checked,
                 role = Role.Switch,
                 onValueChange = onCheckedChange
             )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

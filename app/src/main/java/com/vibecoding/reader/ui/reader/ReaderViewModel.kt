@@ -88,6 +88,9 @@ class ReaderViewModel(
     private val _pdfIndexMessage = MutableStateFlow<String?>(null)
     val pdfIndexMessage: StateFlow<String?> = _pdfIndexMessage.asStateFlow()
 
+    private val _pdfIndexError = MutableStateFlow<String?>(null)
+    val pdfIndexError: StateFlow<String?> = _pdfIndexError.asStateFlow()
+
     private val _pdfUnlockPassword = MutableStateFlow<String?>(null)
     val pdfUnlockPassword: StateFlow<String?> = _pdfUnlockPassword.asStateFlow()
 
@@ -176,6 +179,7 @@ class ReaderViewModel(
         pdfIndexJob?.cancel()
         _pdfPageTexts.value = null
         _pdfIndexMessage.value = null
+        _pdfIndexError.value = null
         val members = _collectionMembers.value
         val tocs = members.associate { it.id to BookImporter.loadToc(appContext, it.id) }
         val merged = BookCollection.mergeToc(members, tocs)
@@ -438,6 +442,7 @@ class ReaderViewModel(
                 runCatching { PdfTextIndex.deleteLegacyInBookDir(bookDir) }
             }
             val indexDir = PdfTextIndex.storageDir(appContext.noBackupFilesDir, bookId)
+            _pdfIndexError.value = null
             _pdfIndexMessage.value = "正在建立文字索引…"
             val result = runCatching {
                 val cached = if (PdfTextIndex.isUpToDate(indexDir, file)) {
@@ -455,9 +460,12 @@ class ReaderViewModel(
             result.onSuccess { pages ->
                 _pdfPageTexts.value = pages
                 _pdfIndexMessage.value = null
+                _pdfIndexError.value = null
             }.onFailure {
+                val err = "暂无法搜索：需要文字层，加密文档请先解锁（不做 OCR）"
                 _pdfPageTexts.value = null
-                _pdfIndexMessage.value = "暂无法搜索：需要文字层，加密文档请先解锁（不做 OCR）"
+                _pdfIndexMessage.value = err
+                _pdfIndexError.value = err
             }
         }
     }
@@ -466,6 +474,48 @@ class ReaderViewModel(
         viewModelScope.launch {
             settingsRepository.save(settings)
         }
+    }
+
+    fun resetEbookSettings(): ReadingSettings {
+        val previous = settings.value
+        val defaults = ReadingSettings()
+        val reset = previous.copy(
+            backgroundColor = defaults.backgroundColor,
+            textColor = defaults.textColor,
+            fontSizeSp = defaults.fontSizeSp,
+            lineSpacingMultiplier = defaults.lineSpacingMultiplier,
+            pageTurnMode = defaults.pageTurnMode,
+            horizontalPaddingDp = defaults.horizontalPaddingDp,
+            verticalPaddingDp = defaults.verticalPaddingDp,
+            autoPageTurnEnabled = defaults.autoPageTurnEnabled,
+            autoPageIntervalSec = defaults.autoPageIntervalSec,
+            autoScrollLinesPerSec = defaults.autoScrollLinesPerSec,
+            keepScreenOn = defaults.keepScreenOn,
+            showStatusOverlay = defaults.showStatusOverlay
+        )
+        updateSettings(reset)
+        return previous
+    }
+
+    fun resetPdfSettings(): ReadingSettings {
+        val previous = settings.value
+        val defaults = ReadingSettings()
+        val reset = previous.copy(
+            pdfPageTurnMode = defaults.pdfPageTurnMode,
+            pdfBackgroundColor = defaults.pdfBackgroundColor,
+            pdfRightToLeft = defaults.pdfRightToLeft,
+            autoPageTurnEnabled = defaults.autoPageTurnEnabled,
+            autoPageIntervalSec = defaults.autoPageIntervalSec,
+            autoScrollLinesPerSec = defaults.autoScrollLinesPerSec,
+            keepScreenOn = defaults.keepScreenOn,
+            showStatusOverlay = defaults.showStatusOverlay
+        )
+        updateSettings(reset)
+        return previous
+    }
+
+    fun restoreSettings(snapshot: ReadingSettings) {
+        updateSettings(snapshot)
     }
 
     fun addBookmark(position: String, label: String?) {
@@ -487,6 +537,12 @@ class ReaderViewModel(
     fun deleteBookmark(id: String) {
         viewModelScope.launch {
             bookmarkRepository.delete(id)
+        }
+    }
+
+    fun restoreBookmark(bookmark: Bookmark) {
+        viewModelScope.launch {
+            bookmarkRepository.add(bookmark)
         }
     }
 
