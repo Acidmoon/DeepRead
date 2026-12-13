@@ -19,6 +19,8 @@ object TrustedUpdateUrls {
         "github-releases.githubusercontent.com"
     )
 
+    private val SAFE_APK_NAME = Regex("^[A-Za-z0-9][A-Za-z0-9._() +-]{0,191}\\.apk$")
+
     fun latestApi(repo: GithubRepo): String = repo.latestReleaseApiUrl
 
     fun isAllowedApiUrl(url: String, repo: GithubRepo): Boolean {
@@ -29,7 +31,12 @@ object TrustedUpdateUrls {
         return normalizePath(uri) == expected
     }
 
-    fun isAllowedAssetUrl(url: String, repo: GithubRepo): Boolean {
+    fun isAllowedAssetUrl(
+        url: String,
+        repo: GithubRepo,
+        cdn: UpdateCdnSource? = null
+    ): Boolean {
+        if (cdn != null && isAllowedCdnAssetUrl(url, cdn)) return true
         val uri = parseHttps(url) ?: return false
         val host = uri.host ?: return false
         return when (host) {
@@ -37,6 +44,26 @@ object TrustedUpdateUrls {
             in ASSET_CDN_HOSTS -> true
             else -> false
         }
+    }
+
+    fun isAllowedCdnManifestUrl(url: String, cdn: UpdateCdnSource): Boolean {
+        val uri = parseHttps(url) ?: return false
+        if (uri.host != cdn.host) return false
+        if (!uri.rawQuery.isNullOrEmpty() || !uri.fragment.isNullOrEmpty()) return false
+        val expected = "${cdn.basePath}/${UpdateManifestParser.MANIFEST_FILE_NAME}"
+        return normalizePath(uri) == expected
+    }
+
+    fun isAllowedCdnAssetUrl(url: String, cdn: UpdateCdnSource): Boolean {
+        val uri = parseHttps(url) ?: return false
+        if (uri.host != cdn.host) return false
+        if (!uri.fragment.isNullOrEmpty()) return false
+        val prefix = "${cdn.basePath}/releases/"
+        val path = normalizePath(uri)
+        if (!path.startsWith(prefix)) return false
+        val fileName = path.removePrefix(prefix)
+        if (fileName.isEmpty() || fileName.contains('/') || fileName.contains("..")) return false
+        return SAFE_APK_NAME.matches(fileName)
     }
 
     fun parseHttps(url: String): URI? {

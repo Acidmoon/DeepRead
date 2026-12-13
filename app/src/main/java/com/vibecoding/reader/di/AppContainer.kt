@@ -18,6 +18,7 @@ import com.vibecoding.reader.data.update.UpdateController
 import com.vibecoding.reader.data.update.UpdateFileStore
 import com.vibecoding.reader.data.update.UrlConnectionUpdateHttpClient
 import com.vibecoding.reader.domain.update.GithubRepo
+import com.vibecoding.reader.domain.update.UpdateCdnSource
 import com.vibecoding.reader.domain.reader.ExternalOpenIntent
 import com.vibecoding.reader.domain.sync.NoOpSyncPort
 import com.vibecoding.reader.domain.sync.SyncPort
@@ -77,7 +78,8 @@ class AppContainer(context: Context) {
         repository = GithubUpdateRepository(
             http = UrlConnectionUpdateHttpClient(),
             repo = GithubRepo(BuildConfig.UPDATE_GITHUB_OWNER, BuildConfig.UPDATE_GITHUB_REPO),
-            userAgent = "DeepRead/${BuildConfig.VERSION_NAME} (Android)"
+            userAgent = "DeepRead/${BuildConfig.VERSION_NAME} (Android)",
+            cdn = UpdateCdnSource.parseOrNull(BuildConfig.UPDATE_CDN_BASE_URL)
         ),
         store = UpdateFileStore(appContext),
         verifier = UpdateApkVerifier(appContext.packageManager, appContext.packageName),

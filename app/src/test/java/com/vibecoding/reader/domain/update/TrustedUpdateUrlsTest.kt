@@ -94,4 +94,58 @@ class TrustedUpdateUrlsTest {
         )
         assertTrue(ok.startsWith("https://release-assets.githubusercontent.com/"))
     }
+
+    @Test
+    fun allowsOfficialCdnManifestAndAssetsOnlyUnderPrefix() {
+        val cdn = UpdateCdnSource("https://fitness.acidmoon.online/deepread/")
+        assertTrue(
+            TrustedUpdateUrls.isAllowedCdnManifestUrl(
+                "https://fitness.acidmoon.online/deepread/update.json",
+                cdn
+            )
+        )
+        assertTrue(
+            TrustedUpdateUrls.isAllowedCdnAssetUrl(
+                "https://fitness.acidmoon.online/deepread/releases/DeepRead-0.2.10.apk",
+                cdn
+            )
+        )
+        assertTrue(
+            TrustedUpdateUrls.isAllowedAssetUrl(
+                "https://fitness.acidmoon.online/deepread/releases/DeepRead-0.2.10.apk",
+                repo,
+                cdn
+            )
+        )
+        assertFalse(
+            TrustedUpdateUrls.isAllowedCdnManifestUrl(
+                "http://fitness.acidmoon.online/deepread/update.json",
+                cdn
+            )
+        )
+        assertFalse(
+            TrustedUpdateUrls.isAllowedCdnManifestUrl(
+                "https://fitness.acidmoon.online/update.json",
+                cdn
+            )
+        )
+        assertFalse(
+            TrustedUpdateUrls.isAllowedCdnAssetUrl(
+                "https://fitness.acidmoon.online/releases/tishineng-v1.apk",
+                cdn
+            )
+        )
+        assertFalse(
+            TrustedUpdateUrls.isAllowedCdnAssetUrl(
+                "https://fitness.acidmoon.online/deepread/releases/../evil.apk",
+                cdn
+            )
+        )
+        assertFalse(
+            TrustedUpdateUrls.isAllowedCdnAssetUrl(
+                "https://evil.example/deepread/releases/DeepRead-0.2.10.apk",
+                cdn
+            )
+        )
+    }
 }

@@ -415,7 +415,8 @@ class UpdateController(
                     if (!cancelled.get() && activeOpId.get() == opId) {
                         _ui.value = UpdateUiState.Downloading(offer, d, t)
                     }
-                }
+                },
+                fallbackUrl = offer.fallbackDownloadUrl
             )
             if (cancelled.get() || activeOpId.get() != opId) throw UpdateError.Cancelled()
             _ui.value = UpdateUiState.Verifying(offer)

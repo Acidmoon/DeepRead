@@ -23,6 +23,7 @@ android {
         buildConfigField("boolean", "UPDATE_CHECKS_ENABLED", "false")
         buildConfigField("String", "UPDATE_GITHUB_OWNER", "\"Acidmoon\"")
         buildConfigField("String", "UPDATE_GITHUB_REPO", "\"DeepRead\"")
+        buildConfigField("String", "UPDATE_CDN_BASE_URL", "\"https://fitness.acidmoon.online/deepread\"")
     }
 
     signingConfigs {

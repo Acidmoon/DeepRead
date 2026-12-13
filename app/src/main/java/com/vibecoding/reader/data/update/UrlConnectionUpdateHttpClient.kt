@@ -2,6 +2,7 @@ package com.vibecoding.reader.data.update
 
 import com.vibecoding.reader.domain.update.GithubRepo
 import com.vibecoding.reader.domain.update.TrustedUpdateUrls
+import com.vibecoding.reader.domain.update.UpdateCdnSource
 import com.vibecoding.reader.domain.update.UpdateError
 import java.io.ByteArrayInputStream
 import java.io.IOException
@@ -21,9 +22,10 @@ class UrlConnectionUpdateHttpClient(
         policy: UpdateRedirectPolicy,
         repo: GithubRepo,
         maxBytes: Long,
+        cdn: UpdateCdnSource?,
         consume: (status: Int, headers: Map<String, String>, finalUrl: String, body: InputStream) -> T
     ): T {
-        if (!UpdateRedirector.allow(request.url, policy, repo)) {
+        if (!UpdateRedirector.allow(request.url, policy, repo, cdn)) {
             throw UpdateError.Security("请求地址不在允许范围内")
         }
         var current = request.url
@@ -46,7 +48,7 @@ class UrlConnectionUpdateHttpClient(
                     }
                     val location = headers["location"]
                         ?: throw UpdateError.Security("重定向缺少 Location")
-                    current = UpdateRedirector.nextUrl(current, location, policy, repo)
+                    current = UpdateRedirector.nextUrl(current, location, policy, repo, cdn)
                     continue
                 }
                 val raw = if (status >= 400) conn.errorStream ?: conn.inputStream else conn.inputStream

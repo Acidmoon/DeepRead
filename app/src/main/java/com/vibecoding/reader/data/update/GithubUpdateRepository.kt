@@ -1,20 +1,84 @@
 package com.vibecoding.reader.data.update
 
 import com.vibecoding.reader.domain.update.GithubRelease
+import com.vibecoding.reader.domain.update.GithubReleaseAsset
 import com.vibecoding.reader.domain.update.GithubReleaseParser
 import com.vibecoding.reader.domain.update.GithubRepo
 import com.vibecoding.reader.domain.update.TrustedUpdateUrls
+import com.vibecoding.reader.domain.update.UpdateCdnSource
 import com.vibecoding.reader.domain.update.UpdateCheckOutcome
 import com.vibecoding.reader.domain.update.UpdateDiscovery
 import com.vibecoding.reader.domain.update.UpdateError
 import com.vibecoding.reader.domain.update.UpdateManifestParser
+import com.vibecoding.reader.domain.update.UpdateVersionPolicy
 
 class GithubUpdateRepository(
     private val http: UpdateHttpClient,
     private val repo: GithubRepo,
-    private val userAgent: String
+    private val userAgent: String,
+    private val cdn: UpdateCdnSource? = null
 ) {
     fun check(currentVersionCode: Int, cached: CachedRelease?): UpdateCheckOutcome {
+        if (cdn != null) {
+            val cdnOutcome = checkFromCdn(currentVersionCode, cdn)
+            if (cdnOutcome != null) return cdnOutcome
+        }
+        return checkFromGithub(currentVersionCode, cached)
+    }
+
+    private fun checkFromCdn(currentVersionCode: Int, cdnSource: UpdateCdnSource): UpdateCheckOutcome? {
+        val manifestUrl = cdnSource.manifestUrl
+        if (!TrustedUpdateUrls.isAllowedCdnManifestUrl(manifestUrl, cdnSource)) return null
+        val manifestText = try {
+            val headers = mapOf(
+                "User-Agent" to userAgent,
+                "Accept" to "application/json"
+            )
+            http.exchange(
+                UpdateHttpRequest(manifestUrl, headers),
+                UpdateRedirectPolicy.CdnManifest,
+                repo,
+                UpdateManifestParser.MAX_BYTES.toLong(),
+                cdnSource
+            ) { status, _, _, body ->
+                if (status != 200) null else body.reader(Charsets.UTF_8).readText()
+            }
+        } catch (_: UpdateError) {
+            null
+        } ?: return null
+
+        val manifest = try {
+            UpdateManifestParser.parse(manifestText)
+        } catch (_: UpdateError) {
+            return null
+        }
+
+        val apkUrl = manifest.apkUrl?.takeIf {
+            TrustedUpdateUrls.isAllowedCdnAssetUrl(it, cdnSource)
+        } ?: cdnSource.releaseAssetUrl(manifest.apkAssetName)
+        if (!TrustedUpdateUrls.isAllowedCdnAssetUrl(apkUrl, cdnSource)) {
+            return null
+        }
+
+        val tag = "v${manifest.versionName}"
+        val fallbackUrl = "https://github.com/${repo.owner}/${repo.repo}/releases/download/$tag/${manifest.apkAssetName}"
+        val asset = GithubReleaseAsset(
+            name = manifest.apkAssetName,
+            state = "uploaded",
+            size = manifest.bytes,
+            digestSha256 = null,
+            browserDownloadUrl = apkUrl
+        )
+        return when (val evaluated = UpdateVersionPolicy.evaluate(currentVersionCode, manifest, asset, tag)) {
+            is UpdateCheckOutcome.Available -> {
+                val safeFallback = fallbackUrl.takeIf { TrustedUpdateUrls.isAllowedAssetUrl(it, repo) }
+                UpdateCheckOutcome.Available(evaluated.offer.copy(fallbackDownloadUrl = safeFallback))
+            }
+            else -> evaluated
+        }
+    }
+
+    private fun checkFromGithub(currentVersionCode: Int, cached: CachedRelease?): UpdateCheckOutcome {
         val fetch = fetchLatest(cached?.etag)
         val release = when (fetch) {
             is LatestFetch.NotModified -> cached?.release
@@ -88,17 +152,65 @@ class GithubUpdateRepository(
         expectedSha256: String,
         maxBytes: Long,
         cancelled: () -> Boolean,
-        onProgress: (Long, Long) -> Unit
+        onProgress: (Long, Long) -> Unit,
+        fallbackUrl: String? = null
     ) {
-        if (!TrustedUpdateUrls.isAllowedAssetUrl(url, repo)) {
+        if (!TrustedUpdateUrls.isAllowedAssetUrl(url, repo, cdn)) {
             throw UpdateError.Security("APK 下载地址不受信任")
         }
+        val primaryIsCdn = cdn != null && TrustedUpdateUrls.isAllowedCdnAssetUrl(url, cdn)
+        try {
+            downloadSingle(
+                url = url,
+                policy = if (primaryIsCdn) UpdateRedirectPolicy.CdnAssets else UpdateRedirectPolicy.TrustedAssets,
+                dest = dest,
+                expectedBytes = expectedBytes,
+                expectedSha256 = expectedSha256,
+                maxBytes = maxBytes,
+                cancelled = cancelled,
+                onProgress = onProgress
+            )
+        } catch (e: UpdateError) {
+            val fallback = fallbackUrl?.takeIf {
+                primaryIsCdn &&
+                    it.isNotBlank() &&
+                    it != url &&
+                    TrustedUpdateUrls.isAllowedAssetUrl(it, repo) &&
+                    !cancelled() &&
+                    (e is UpdateError.Network || e is UpdateError.Timeout)
+            } ?: throw e
+            if (dest.exists()) dest.delete()
+            onProgress(0L, expectedBytes)
+            downloadSingle(
+                url = fallback,
+                policy = UpdateRedirectPolicy.TrustedAssets,
+                dest = dest,
+                expectedBytes = expectedBytes,
+                expectedSha256 = expectedSha256,
+                maxBytes = maxBytes,
+                cancelled = cancelled,
+                onProgress = onProgress
+            )
+        }
+    }
+
+    private fun downloadSingle(
+        url: String,
+        policy: UpdateRedirectPolicy,
+        dest: java.io.File,
+        expectedBytes: Long,
+        expectedSha256: String,
+        maxBytes: Long,
+        cancelled: () -> Boolean,
+        onProgress: (Long, Long) -> Unit
+    ) {
         val headers = mapOf("User-Agent" to userAgent, "Accept" to "application/octet-stream")
         http.exchange(
             UpdateHttpRequest(url, headers),
-            UpdateRedirectPolicy.TrustedAssets,
+            policy,
             repo,
-            maxBytes
+            maxBytes,
+            cdn
         ) { status, _, _, body ->
             if (status != 200) {
                 throw UpdateError.Network("下载安装包失败（$status）")

@@ -36,6 +36,39 @@ data class GithubRepo(
     }
 }
 
+data class UpdateCdnSource(
+    val baseUrl: String
+) {
+    val normalizedBaseUrl: String
+    val host: String
+    val basePath: String
+
+    init {
+        val parsed = TrustedUpdateUrls.parseHttps(baseUrl)
+            ?: throw IllegalArgumentException("CDN 地址必须为合法 HTTPS URL")
+        require(parsed.rawQuery.isNullOrEmpty() && parsed.fragment.isNullOrEmpty()) {
+            "CDN 根地址不得包含查询参数或片段"
+        }
+        host = parsed.host
+        basePath = (parsed.path ?: "").trimEnd('/')
+        normalizedBaseUrl = "https://$host$basePath"
+    }
+
+    val manifestUrl: String
+        get() = "$normalizedBaseUrl/${UpdateManifestParser.MANIFEST_FILE_NAME}"
+
+    fun releaseAssetUrl(assetName: String): String =
+        "$normalizedBaseUrl/releases/$assetName"
+
+    companion object {
+        fun parseOrNull(raw: String?): UpdateCdnSource? {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty()) return null
+            return runCatching { UpdateCdnSource(trimmed) }.getOrNull()
+        }
+    }
+}
+
 data class GithubReleaseAsset(
     val name: String,
     val state: String,
@@ -56,7 +89,8 @@ data class UpdateOffer(
     val manifest: UpdateManifest,
     val apk: GithubReleaseAsset,
     val releaseTag: String,
-    val belowMinSupported: Boolean
+    val belowMinSupported: Boolean,
+    val fallbackDownloadUrl: String? = null
 )
 
 enum class UpdateNoticeKind {

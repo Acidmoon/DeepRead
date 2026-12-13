@@ -2,6 +2,7 @@ package com.vibecoding.reader.data.update
 
 import com.vibecoding.reader.domain.update.GithubRepo
 import com.vibecoding.reader.domain.update.Sha256Digest
+import com.vibecoding.reader.domain.update.UpdateCdnSource
 import com.vibecoding.reader.domain.update.UpdateCheckOutcome
 import com.vibecoding.reader.domain.update.UpdateError
 import java.io.ByteArrayInputStream
@@ -111,6 +112,81 @@ class GithubUpdateRepositoryTest {
         }
     }
 
+    @Test
+    fun prefersCdnManifestAndSetsGithubFallback() {
+        val cdn = UpdateCdnSource("https://fitness.acidmoon.online/deepread")
+        val http = ScriptedHttp { request, _, _, consume ->
+            if (request.url == cdn.manifestUrl) {
+                consume(200, emptyMap(), request.url, ByteArrayInputStream(manifestJson().toByteArray()))
+            } else {
+                throw AssertionError("should not hit github when cdn succeeds: ${request.url}")
+            }
+        }
+        val outcome = GithubUpdateRepository(http, repo, "DeepRead-test", cdn).check(8, null)
+        val available = outcome as UpdateCheckOutcome.Available
+        assertEquals(
+            "https://fitness.acidmoon.online/deepread/releases/DeepRead-0.2.4.apk",
+            available.offer.apk.browserDownloadUrl
+        )
+        assertEquals(
+            "https://github.com/Acidmoon/DeepRead/releases/download/v0.2.4/DeepRead-0.2.4.apk",
+            available.offer.fallbackDownloadUrl
+        )
+    }
+
+    @Test
+    fun fallsBackToGithubWhenCdnUnavailable() {
+        val cdn = UpdateCdnSource("https://fitness.acidmoon.online/deepread")
+        val http = ScriptedHttp { request, _, _, consume ->
+            when {
+                request.url == cdn.manifestUrl -> consume(404, emptyMap(), request.url, ByteArrayInputStream(ByteArray(0)))
+                request.url == repo.latestReleaseApiUrl -> consume(
+                    200, emptyMap(), request.url, ByteArrayInputStream(releaseJson().toByteArray())
+                )
+                request.url.endsWith("update.json") -> consume(
+                    200, emptyMap(), request.url, ByteArrayInputStream(manifestJson().toByteArray())
+                )
+                else -> throw AssertionError("unexpected ${request.url}")
+            }
+        }
+        val outcome = GithubUpdateRepository(http, repo, "DeepRead-test", cdn).check(8, null)
+        val available = outcome as UpdateCheckOutcome.Available
+        assertEquals(
+            "https://github.com/Acidmoon/DeepRead/releases/download/v0.2.4/DeepRead-0.2.4.apk",
+            available.offer.apk.browserDownloadUrl
+        )
+    }
+
+    @Test
+    fun downloadFallsBackToGithubWhenCdnFails() {
+        val cdn = UpdateCdnSource("https://fitness.acidmoon.online/deepread")
+        val cdnUrl = "https://fitness.acidmoon.online/deepread/releases/DeepRead-0.2.4.apk"
+        val githubUrl = "https://github.com/Acidmoon/DeepRead/releases/download/v0.2.4/DeepRead-0.2.4.apk"
+        val http = ScriptedHttp { request, _, _, consume ->
+            when (request.url) {
+                cdnUrl -> consume(502, emptyMap(), request.url, ByteArrayInputStream(ByteArray(0)))
+                githubUrl -> consume(200, emptyMap(), request.url, ByteArrayInputStream(apkBytes))
+                else -> throw AssertionError("unexpected ${request.url}")
+            }
+        }
+        val dest = kotlin.io.path.createTempFile().toFile()
+        try {
+            GithubUpdateRepository(http, repo, "DeepRead-test", cdn).downloadToFile(
+                url = cdnUrl,
+                dest = dest,
+                expectedBytes = apkBytes.size.toLong(),
+                expectedSha256 = sha,
+                maxBytes = 1024,
+                cancelled = { false },
+                onProgress = { _, _ -> },
+                fallbackUrl = githubUrl
+            )
+            assertEquals(apkBytes.size.toLong(), dest.length())
+        } finally {
+            dest.delete()
+        }
+    }
+
     private fun manifestJson(): String = """
         {
           "schemaVersion": "1.0",
@@ -182,6 +258,7 @@ private class ScriptedHttp(
         policy: UpdateRedirectPolicy,
         repo: GithubRepo,
         maxBytes: Long,
+        cdn: UpdateCdnSource?,
         consume: (status: Int, headers: Map<String, String>, finalUrl: String, body: InputStream) -> T
     ): T = handler(request, policy, repo, consume as (Int, Map<String, String>, String, InputStream) -> Any?) as T
 }
