@@ -53,9 +53,11 @@ class ShelfNameOrderTest {
     fun punctuationAndNumbersSortConsistently() {
         val names = listOf("第10卷", "第2卷", "第1卷", "附录")
         val sorted = names.sortedWith(ShelfNameOrder::compare)
-        assertTrue(sorted.containsAll(names))
-        assertEquals(4, sorted.size)
+        assertEquals(listOf("第1卷", "第2卷", "第10卷", "附录"), sorted)
+        assertTrue(ShelfNameOrder.compare("第2卷", "第10卷") < 0)
+        assertTrue(ShelfNameOrder.compare("第1卷", "第2卷") < 0)
         assertEquals(0, ShelfNameOrder.compare("边城", "边城"))
+        assertTrue(ShelfNameOrder.compare("第2卷", "第02卷") != 0)
     }
 
     private fun book(id: String, title: String, addedAt: Long = 1L) = Book(

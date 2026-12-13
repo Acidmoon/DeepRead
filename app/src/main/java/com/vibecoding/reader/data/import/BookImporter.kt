@@ -23,14 +23,17 @@ import com.vibecoding.reader.domain.model.BookFolder
 import com.vibecoding.reader.domain.model.TocEntry
 import com.vibecoding.reader.domain.model.TocKind
 import com.vibecoding.reader.domain.reader.BookOrganize
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.InputStream
 import java.util.UUID
+import kotlin.coroutines.coroutineContext
 
 class BookImporter(
     private val context: Context,
@@ -39,38 +42,68 @@ class BookImporter(
 ) {
     suspend fun importUris(
         uris: List<Uri>,
-        folderId: String? = null
+        folderId: String? = null,
+        onProgress: (ImportProgress) -> Unit = {},
+        isCancelled: () -> Boolean = { false }
     ): ImportResult = withContext(Dispatchers.IO) {
         val imported = mutableListOf<Book>()
+        val reusedBooks = mutableListOf<Book>()
         val errors = mutableListOf<String>()
-        var reusedCount = 0
-        for (uri in uris) {
-            runCatching { importOne(uri, folderId) }
-                .onSuccess { outcome ->
+        val missingLocalImageBooks = mutableListOf<Pair<String, Int>>()
+        val failedUris = mutableListOf<Uri>()
+        var cancelled = false
+
+        for ((idx, uri) in uris.withIndex()) {
+            coroutineContext.ensureActive()
+            if (isCancelled()) {
+                cancelled = true
+                break
+            }
+            val displayName = runCatching { queryDisplayName(uri) }.getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?: uri.lastPathSegment
+                ?: "文档 ${idx + 1}"
+            onProgress(ImportProgress(ImportPhase.IMPORTING, idx + 1, uris.size, displayName))
+
+            try {
+                val outcome = importOne(uri, folderId)
+                if (outcome.reused) {
+                    reusedBooks += outcome.book
+                } else {
                     imported += outcome.book
-                    if (outcome.reused) reusedCount++
                 }
-                .onFailure { errors += (it.message ?: "导入失败") }
+                if (outcome.missingLocalImages > 0) {
+                    missingLocalImageBooks += outcome.book.title to outcome.missingLocalImages
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                val detail = e.message ?: "导入失败"
+                errors += if (detail.contains(displayName)) detail else "$displayName: $detail"
+                failedUris += uri
+            }
         }
-        ImportResult(imported, errors, reusedCount)
+
+        ImportResult(
+            imported = imported,
+            errors = errors,
+            reusedCount = reusedBooks.size,
+            reusedBooks = reusedBooks,
+            missingLocalImageBooks = missingLocalImageBooks,
+            cancelled = cancelled,
+            failedUris = failedUris
+        )
     }
 
-    /**
-     * 从其他应用 ACTION_VIEW 打开：已在书架则复用，否则导入到根目录。
-     */
     suspend fun importOrReuse(uri: Uri): ImportOutcome = withContext(Dispatchers.IO) {
         importOne(uri, folderId = null)
     }
 
-    /**
-     * 从系统已有目录导入：
-     * - 若 [existingFolderId] 为空：在书架新建同名文件夹，目录内支持的文件全部放入
-     * - 若已在某文件夹内：文件导入到当前文件夹（不再新建）
-     * 递归扫描子目录中的支持格式。同名但位于不同子目录的文件都会保留。
-     */
     suspend fun importFromTree(
         treeUri: Uri,
-        existingFolderId: String? = null
+        existingFolderId: String? = null,
+        onProgress: (ImportProgress) -> Unit = {},
+        isCancelled: () -> Boolean = { false }
     ): TreeImportResult = withContext(Dispatchers.IO) {
         runCatching {
             context.contentResolver.takePersistableUriPermission(
@@ -83,53 +116,124 @@ class BookImporter(
             ?: error("无法打开所选文件夹")
         if (!root.isDirectory) error("所选不是文件夹")
 
-        val folderName = root.name?.takeIf { it.isNotBlank() } ?: "导入文件夹"
+        val rawFolderName = root.name?.takeIf { it.isNotBlank() } ?: "导入文件夹"
+        onProgress(ImportProgress(ImportPhase.SCANNING, 0, 0, rawFolderName))
+
+        val files = listSupportedDocuments(root, isCancelled)
+        if (isCancelled()) {
+            return@withContext TreeImportResult(
+                folder = null,
+                result = ImportResult(emptyList(), emptyList(), cancelled = true)
+            )
+        }
+        if (files.isEmpty()) {
+            return@withContext TreeImportResult(
+                folder = null,
+                result = ImportResult(
+                    emptyList(),
+                    listOf("该文件夹下未找到可导入的文件（支持 TXT / MD / EPUB / PDF / DOCX）")
+                )
+            )
+        }
+
         val targetFolderId: String
         val createdFolder: BookFolder?
         if (existingFolderId != null) {
             targetFolderId = existingFolderId
             createdFolder = null
         } else {
-            val repo = folderRepository
-                ?: error("无法创建文件夹")
+            val repo = folderRepository ?: error("无法创建文件夹")
+            val existingNames = repo.observeFolders().first().map { it.name }.toSet()
+            val folderName = uniqueFolderName(rawFolderName, existingNames)
             createdFolder = repo.createFolder(folderName)
             targetFolderId = createdFolder.id
         }
 
-        val files = listSupportedDocuments(root)
-        if (files.isEmpty()) {
-            return@withContext TreeImportResult(
-                folder = createdFolder,
-                result = ImportResult(emptyList(), listOf("未找到可导入的文件（TXT/MD/EPUB/PDF/DOCX）"))
-            )
-        }
-
         val imported = mutableListOf<Book>()
+        val reusedBooks = mutableListOf<Book>()
         val errors = mutableListOf<String>()
-        var reusedCount = 0
-        for (doc in files) {
+        val missingLocalImageBooks = mutableListOf<Pair<String, Int>>()
+        val failedUris = mutableListOf<Uri>()
+        var cancelled = false
+
+        for ((idx, doc) in files.withIndex()) {
+            coroutineContext.ensureActive()
+            if (isCancelled()) {
+                cancelled = true
+                break
+            }
             val uri = doc.uri
             val name = doc.name ?: "未命名"
-            runCatching { importOne(uri, targetFolderId, displayNameOverride = name) }
-                .onSuccess { outcome ->
+            onProgress(ImportProgress(ImportPhase.IMPORTING, idx + 1, files.size, name))
+
+            try {
+                val outcome = importOne(
+                    uri = uri,
+                    folderId = targetFolderId,
+                    displayNameOverride = name,
+                    sourceDocument = doc
+                )
+                if (outcome.reused) {
+                    reusedBooks += outcome.book
+                } else {
                     imported += outcome.book
-                    if (outcome.reused) reusedCount++
                 }
-                .onFailure { errors += "$name: ${it.message ?: "失败"}" }
+                if (outcome.missingLocalImages > 0) {
+                    missingLocalImageBooks += outcome.book.title to outcome.missingLocalImages
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                val detail = e.message ?: "失败"
+                errors += if (detail.contains(name)) detail else "$name: $detail"
+                failedUris += uri
+            }
         }
-        targetFolderId.let { id -> folderRepository?.touchFolder(id) }
+
+        val finalFolder = if (createdFolder != null && imported.isEmpty()) {
+            folderRepository?.deleteFolder(createdFolder, deleteBooks = false)
+            null
+        } else {
+            folderRepository?.touchFolder(targetFolderId)
+            createdFolder
+        }
 
         TreeImportResult(
-            folder = createdFolder,
-            result = ImportResult(imported, errors, reusedCount)
+            folder = finalFolder,
+            result = ImportResult(
+                imported = imported,
+                errors = errors,
+                reusedCount = reusedBooks.size,
+                reusedBooks = reusedBooks,
+                missingLocalImageBooks = missingLocalImageBooks,
+                cancelled = cancelled,
+                failedUris = failedUris
+            )
         )
     }
 
-    private fun listSupportedDocuments(root: DocumentFile): List<DocumentFile> {
+    private fun uniqueFolderName(baseName: String, existingNames: Set<String>): String {
+        if (baseName !in existingNames) return baseName
+        var index = 2
+        while (true) {
+            val candidate = "$baseName ($index)"
+            if (candidate !in existingNames) return candidate
+            index++
+        }
+    }
+
+    private suspend fun listSupportedDocuments(
+        root: DocumentFile,
+        isCancelled: () -> Boolean = { false }
+    ): List<DocumentFile> {
         val out = ArrayList<DocumentFile>()
-        fun walk(dir: DocumentFile) {
+        suspend fun walk(dir: DocumentFile) {
+            coroutineContext.ensureActive()
+            if (isCancelled()) return
             val children = dir.listFiles()
             for (child in children) {
+                coroutineContext.ensureActive()
+                if (isCancelled()) return
                 when {
                     child.isDirectory -> walk(child)
                     child.isFile -> {
@@ -142,14 +246,14 @@ class BookImporter(
             }
         }
         walk(root)
-        // 不再按纯文件名去重，避免不同子目录里的同名文件被悄悄丢掉
         return out
     }
 
     private suspend fun importOne(
         uri: Uri,
         folderId: String? = null,
-        displayNameOverride: String? = null
+        displayNameOverride: String? = null,
+        sourceDocument: DocumentFile? = null
     ): ImportOutcome {
         val mime = try {
             context.contentResolver.getType(uri)
@@ -218,8 +322,10 @@ class BookImporter(
                 )
             }
 
-            if (format == BookFormat.MD) {
-                copyMarkdownSidecarImages(uri, dest, dir)
+            val missingLocalImages = if (format == BookFormat.MD) {
+                copyMarkdownSidecarImages(uri, dest, dir, sourceDocument)
+            } else {
+                0
             }
 
             // 书名优先用导入时的显示文件名，勿被本地副本 original.* 覆盖
@@ -283,7 +389,7 @@ class BookImporter(
                 folderId = folderId
             )
             bookRepository.upsert(book)
-            return ImportOutcome(book, reused = false)
+            return ImportOutcome(book, reused = false, missingLocalImages = missingLocalImages)
         } catch (e: Throwable) {
             runCatching { dir.deleteRecursively() }
             throw e
@@ -315,10 +421,6 @@ class BookImporter(
         updated
     }
 
-    /**
-     * 为书架条目设置自定义封面：把所选图片复制到书籍目录的 custom_cover.jpg，
-     * 并只更新 coverPath 元数据。不改、不删、不重命名源电子书文件。
-     */
     suspend fun setCustomCover(book: Book, imageUri: Uri): Book = withContext(Dispatchers.IO) {
         val dir = if (book.format == BookFormat.COLLECTION) {
             File(context.filesDir, "books/${book.id}").apply { mkdirs() }
@@ -326,31 +428,90 @@ class BookImporter(
             CoverGenerator.bookDirOf(book.localPath) ?: error("找不到书籍目录")
         }
         val sourceBook = book.localPath.takeIf { it.isNotBlank() }?.let { File(it) }
-        val jpegBytes = context.contentResolver.openInputStream(imageUri)?.use { input ->
-            decodeAndCompressJpeg(input)
-        } ?: error("无法读取该图片")
+        val jpegBytes = decodeAndCompressJpeg(imageUri)
         val dest = CustomCover.writeToBookDir(dir, jpegBytes, protectedFile = sourceBook)
         val updated = BookOrganize.withCover(book, dest.absolutePath)
         bookRepository.upsert(updated)
         updated
     }
 
-    private fun decodeAndCompressJpeg(input: InputStream): ByteArray {
-        val buffered = input.readBytes()
+    suspend fun resetCustomCover(book: Book): Book = withContext(Dispatchers.IO) {
+        val dir = if (book.format == BookFormat.COLLECTION) {
+            File(context.filesDir, "books/${book.id}")
+        } else {
+            CoverGenerator.bookDirOf(book.localPath)
+        }
+        if (dir != null) {
+            runCatching { CustomCover.fileIn(dir).delete() }
+        }
+        val nextCoverPath = if (book.format == BookFormat.COLLECTION) {
+            bookRepository.getMembers(book.id)
+                .firstOrNull { !it.coverPath.isNullOrBlank() }
+                ?.coverPath
+        } else {
+            val local = File(book.localPath)
+            if (dir != null && local.exists()) {
+                CoverGenerator.ensureCover(
+                    format = book.format,
+                    localFile = local,
+                    bookDir = dir,
+                    title = book.title,
+                    password = PdfPasswordAccess.resolve(context, book, bookRepository)
+                ).coverPath
+            } else {
+                null
+            }
+        }
+        val updated = book.copy(
+            coverPath = nextCoverPath,
+            updatedAt = System.currentTimeMillis()
+        )
+        bookRepository.upsert(updated)
+        updated
+    }
+
+    private fun decodeAndCompressJpeg(imageUri: Uri): ByteArray {
+        val imageSize = try {
+            context.contentResolver.openAssetFileDescriptor(imageUri, "r")?.use { it.length } ?: -1L
+        } catch (e: SecurityException) {
+            error("没有读取该图片的权限")
+        }
+        val effectiveSize = if (imageSize > 0L) imageSize else querySize(imageUri)
+        if (effectiveSize > MAX_COVER_IMAGE_BYTES) {
+            error("图片超过 20 MB，请选择更小的图片")
+        }
+
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(buffered, 0, buffered.size, bounds)
+        try {
+            context.contentResolver.openInputStream(imageUri)?.use { input ->
+                BitmapFactory.decodeStream(input, null, bounds)
+            } ?: error("无法读取该图片")
+        } catch (e: SecurityException) {
+            error("没有读取该图片的权限")
+        }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
             error("无法读取该图片")
         }
+
         val maxEdge = 1600
         val opts = BitmapFactory.Options().apply {
             inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, maxEdge)
         }
-        val bitmap = BitmapFactory.decodeByteArray(buffered, 0, buffered.size, opts)
-            ?: error("无法读取该图片")
+        val decoded = try {
+            context.contentResolver.openInputStream(imageUri)?.use { input ->
+                BitmapFactory.decodeStream(input, null, opts)
+            }
+        } catch (e: SecurityException) {
+            error("没有读取该图片的权限")
+        } ?: error("无法读取该图片")
+
+        val cropped = centerCropCover(decoded)
+        if (cropped !== decoded) {
+            decoded.recycle()
+        }
         return try {
             ByteArrayOutputStream().use { out ->
-                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) {
+                if (!cropped.compress(Bitmap.CompressFormat.JPEG, 90, out)) {
                     error("无法保存封面")
                 }
                 val bytes = out.toByteArray()
@@ -358,8 +519,32 @@ class BookImporter(
                 bytes
             }
         } finally {
-            bitmap.recycle()
+            cropped.recycle()
         }
+    }
+
+    private fun centerCropCover(bitmap: Bitmap): Bitmap {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 1 || h <= 1) return bitmap
+        val ratio = w.toFloat() / h.toFloat()
+        val cropW: Int
+        val cropH: Int
+        val x: Int
+        val y: Int
+        if (ratio > COVER_TARGET_ASPECT) {
+            cropH = h
+            cropW = (h * COVER_TARGET_ASPECT).toInt().coerceIn(1, w)
+            x = (w - cropW) / 2
+            y = 0
+        } else {
+            cropW = w
+            cropH = (w / COVER_TARGET_ASPECT).toInt().coerceIn(1, h)
+            x = 0
+            y = (h - cropH) / 2
+        }
+        if (cropW == w && cropH == h) return bitmap
+        return Bitmap.createBitmap(bitmap, x, y, cropW, cropH)
     }
 
     private fun sampleSize(width: Int, height: Int, maxEdge: Int): Int {
@@ -374,18 +559,28 @@ class BookImporter(
         return sample.coerceAtLeast(1)
     }
 
-
-    private fun copyMarkdownSidecarImages(uri: Uri, destMd: File, bookDir: File) {
+    private fun copyMarkdownSidecarImages(
+        uri: Uri,
+        destMd: File,
+        bookDir: File,
+        sourceDocument: DocumentFile?
+    ): Int {
         val raw = TxtParser.readText(destMd)
+        val localSources = MarkdownSidecarImages.findLocalSources(raw).filter { src ->
+            !ImagePathResolver.isRemote(src) && !MarkdownSidecarImages.isUnsafeRelative(src)
+        }
+        if (localSources.isEmpty()) return 0
+
         val sourceBase = sourceFileBase(uri)
         val (rewritten, copied) = if (sourceBase != null && sourceBase.isDirectory) {
             MarkdownSidecarImages.copyAndRewrite(raw, sourceBase, bookDir)
         } else {
-            copyMarkdownImagesFromDocument(uri, raw, bookDir)
+            copyMarkdownImagesFromDocument(uri, raw, localSources, bookDir, sourceDocument)
         }
         if (copied > 0 && rewritten != raw) {
             destMd.writeText(rewritten)
         }
+        return (localSources.size - copied).coerceAtLeast(0)
     }
 
     private fun sourceFileBase(uri: Uri): File? {
@@ -397,17 +592,17 @@ class BookImporter(
     private fun copyMarkdownImagesFromDocument(
         uri: Uri,
         raw: String,
-        bookDir: File
+        localSources: List<String>,
+        bookDir: File,
+        sourceDocument: DocumentFile?
     ): Pair<String, Int> {
-        val doc = DocumentFile.fromSingleUri(context, uri) ?: return raw to 0
-        // 单文件 content URI 通常没有可枚举的父目录，此时无法复制相对图片（不是实现遗漏）
-        val parent = doc.parentFile ?: return raw to 0
+        val parent = sourceDocument?.parentFile
+            ?: DocumentFile.fromSingleUri(context, uri)?.parentFile
+            ?: return raw to 0
         val media = File(bookDir, "media").apply { mkdirs() }
         val mapped = LinkedHashMap<String, String>()
         var copied = 0
-        for (src in MarkdownSidecarImages.findLocalSources(raw)) {
-            if (ImagePathResolver.isRemote(src)) continue
-            if (MarkdownSidecarImages.isUnsafeRelative(src)) continue
+        for (src in localSources) {
             val child = resolveDocumentChild(parent, src) ?: continue
             val destName = SafeLocalPath.safeFileName(child.name ?: "image", mapped.size)
             val dest = File(media, destName)
@@ -473,6 +668,8 @@ class BookImporter(
 
     companion object {
         const val TOC_CACHE_VERSION = 5
+        private const val MAX_COVER_IMAGE_BYTES = 20L * 1024 * 1024
+        private const val COVER_TARGET_ASPECT = 0.72f
 
         fun loadToc(context: Context, bookId: String): List<TocEntry> {
             val file = File(context.filesDir, "books/$bookId/toc.json")
@@ -532,19 +729,37 @@ class BookImporter(
     }
 }
 
+enum class ImportPhase {
+    SCANNING,
+    IMPORTING
+}
+
+data class ImportProgress(
+    val phase: ImportPhase,
+    val current: Int,
+    val total: Int,
+    val currentName: String
+)
+
 data class ImportOutcome(
     val book: Book,
-    val reused: Boolean
+    val reused: Boolean,
+    val missingLocalImages: Int = 0
 )
 
 data class ImportResult(
-    val books: List<Book>,
+    val imported: List<Book>,
     val errors: List<String>,
-    val reusedCount: Int = 0
-)
+    val reusedCount: Int = 0,
+    val reusedBooks: List<Book> = emptyList(),
+    val missingLocalImageBooks: List<Pair<String, Int>> = emptyList(),
+    val cancelled: Boolean = false,
+    val failedUris: List<Uri> = emptyList()
+) {
+    val books: List<Book> get() = imported + reusedBooks
+}
 
 data class TreeImportResult(
-    /** 若因导入新建了书架文件夹，则非空 */
     val folder: BookFolder?,
     val result: ImportResult
 )

@@ -21,12 +21,16 @@ class CustomCoverTest {
             val dest = CustomCover.writeToBookDir(bookDir, image, protectedFile = source)
 
             assertEquals(CustomCover.destFile(bookDir).canonicalFile, dest.canonicalFile)
+            assertEquals(CustomCover.fileIn(bookDir).canonicalFile, dest.canonicalFile)
             assertTrue(dest.isFile)
             assertArrayEquals(image, dest.readBytes())
             assertEquals("原文不应被改动", source.readText())
             assertArrayEquals(sourceBytes, source.readBytes())
             assertTrue(source.exists())
             assertEquals(source.name, "novel.txt")
+            assertTrue(CustomCover.deleteIn(bookDir))
+            assertTrue(!dest.exists())
+            assertTrue(source.exists())
         } finally {
             root.deleteRecursively()
         }

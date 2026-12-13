@@ -7,76 +7,102 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CreateNewFolder
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderOff
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vibecoding.reader.data.import.CoverGenerator
-import com.vibecoding.reader.domain.bookshelf.BookCollection
+import com.vibecoding.reader.data.import.ImportPhase
+import com.vibecoding.reader.data.import.ImportProgress
 import com.vibecoding.reader.domain.bookshelf.ShelfDragSelect
 import com.vibecoding.reader.domain.bookshelf.ShelfMovePick
 import com.vibecoding.reader.domain.bookshelf.ShelfMoveTarget
@@ -84,12 +110,14 @@ import com.vibecoding.reader.domain.model.Book
 import com.vibecoding.reader.domain.model.BookFolder
 import com.vibecoding.reader.domain.model.BookFormat
 import com.vibecoding.reader.domain.model.ShelfItem
-import com.vibecoding.reader.domain.reader.StatusOverlayVisibility
-import com.vibecoding.reader.ui.common.AppBottomStatusBar
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import kotlin.math.roundToInt
 
-private val importMimeTypes = arrayOf(
+val BookshelfImportMimeTypes = arrayOf(
     "text/plain",
     "text/markdown",
     "text/x-markdown",
@@ -107,11 +135,10 @@ fun BookshelfScreen(
     onOpenFolder: (String) -> Unit,
     onBackFromFolder: (() -> Unit)? = null,
     rootFolders: List<BookFolder> = emptyList(),
-    /** 嵌入首页 Tab 时：根书架不显示独立顶栏（由首页 Tab 顶栏替代） */
     embeddedInHome: Boolean = false,
     movePickViewModel: ShelfMovePickViewModel,
-    /** 拖选进行中：首页应关掉左右滑切 Tab，避免误切。 */
-    onDragSelectActive: (Boolean) -> Unit = {}
+    onDragSelectActive: (Boolean) -> Unit = {},
+    onShowMessage: ((String) -> Unit)? = null
 ) {
     val shelfItems by viewModel.shelfItems.collectAsStateWithLifecycle()
     val isShelfEmpty by viewModel.isShelfEmpty.collectAsStateWithLifecycle()
@@ -121,16 +148,19 @@ fun BookshelfScreen(
     val movePick by movePickViewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val gridState = rememberLazyGridState()
 
     var pendingDeleteBooks by remember { mutableStateOf<List<Book>?>(null) }
-    var pendingFolderAction by remember { mutableStateOf<BookFolder?>(null) }
+    var pendingFolderAction by remember { mutableStateOf<ShelfItem.Folder?>(null) }
+    var pendingDeleteFolderAll by remember { mutableStateOf<ShelfItem.Folder?>(null) }
     var showCreateFolder by remember { mutableStateOf(false) }
     var renameFolder by remember { mutableStateOf<BookFolder?>(null) }
     var renameBook by remember { mutableStateOf<Book?>(null) }
+    var coverSheetBook by remember { mutableStateOf<Book?>(null) }
     var pickingCoverFor by remember { mutableStateOf<Book?>(null) }
     var pendingMergeBooks by remember { mutableStateOf<List<Book>?>(null) }
     var pendingSplitBook by remember { mutableStateOf<Book?>(null) }
-    var fabMenu by remember { mutableStateOf(false) }
+    var showImportSheet by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -149,16 +179,38 @@ fun BookshelfScreen(
         pickingCoverFor = null
         if (uri != null && book != null) {
             viewModel.setBookCover(book, uri)
+            viewModel.exitMultiSelect()
         }
     }
 
     LaunchedEffect(ui.message) {
-        // 嵌入首页时由 HomeScreen 统一展示，避免提示落在不可见的书架页
         if (embeddedInHome) return@LaunchedEffect
         ui.message?.let {
             snackbar.showSnackbar(it)
             viewModel.consumeMessage()
         }
+    }
+
+    val latestShelfItems by rememberUpdatedState(shelfItems)
+    LaunchedEffect(ui.highlightBookId, ui.highlightFolderId) {
+        val targetBookId = ui.highlightBookId
+        val targetFolderId = ui.highlightFolderId
+        if (targetBookId == null && targetFolderId == null) return@LaunchedEffect
+        val index = withTimeoutOrNull(3_000L) {
+            snapshotFlow {
+                latestShelfItems.indexOfFirst { item ->
+                    when (item) {
+                        is ShelfItem.BookItem -> targetBookId != null && item.book.id == targetBookId
+                        is ShelfItem.Folder -> targetFolderId != null && item.folder.id == targetFolderId
+                    }
+                }
+            }.first { it >= 0 }
+        }
+        if (index != null && index >= 0) {
+            gridState.animateScrollToItem(index)
+        }
+        delay(2_500L)
+        viewModel.clearHighlight()
     }
 
     val inFolder = ui.currentFolderId != null
@@ -170,6 +222,20 @@ fun BookshelfScreen(
     val existingFolderIds = rootFolders.map { it.id }.toSet()
     val pickingMove = movePick.active
 
+    LaunchedEffect(pickingMove) {
+        if (pickingMove && searchQuery.isNotBlank()) {
+            viewModel.setSearchQuery("")
+        }
+    }
+
+    fun showMessage(msg: String) {
+        if (onShowMessage != null) {
+            onShowMessage(msg)
+        } else {
+            scope.launch { snackbar.showSnackbar(msg) }
+        }
+    }
+
     fun handleBack() {
         when {
             movePick.confirming -> movePickViewModel.cancelConfirm()
@@ -180,7 +246,7 @@ fun BookshelfScreen(
 
     fun proposeMove(target: ShelfMoveTarget) {
         movePickViewModel.propose(target, existingFolderIds)?.let { reason ->
-            scope.launch { snackbar.showSnackbar(reason) }
+            showMessage(reason)
         }
     }
 
@@ -195,11 +261,28 @@ fun BookshelfScreen(
     }
 
     Scaffold(
+        contentWindowInsets = if (embeddedInHome) {
+            WindowInsets(0, 0, 0, 0)
+        } else {
+            ScaffoldDefaults.contentWindowInsets
+        },
         topBar = {
             if (pickingMove && !embeddedInHome) {
                 TopAppBar(
                     title = {
-                        Text("选择目标文件夹", fontWeight = FontWeight.SemiBold)
+                        Column {
+                            Text(
+                                "移动 ${movePick.books.size} 本书",
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "点选目标文件夹",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     },
                     navigationIcon = {
                         IconButton(onClick = { movePickViewModel.exit() }) {
@@ -219,15 +302,19 @@ fun BookshelfScreen(
                     title = {
                         Column {
                             Text(
-                                if (inFolder) ui.currentFolderName ?: "文件夹"
-                                else "我的书架",
-                                fontWeight = FontWeight.SemiBold
+                                text = if (inFolder) ui.currentFolderName ?: "文件夹" else "我的书架",
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                if (inFolder) "文件夹内 · 可继续导入"
-                                else "本地阅读 · 文件夹与电子书",
+                                text = if (searchQuery.isNotBlank()) {
+                                    "匹配 ${shelfItems.size} / 共 ${ui.totalBookCountInScope} 本"
+                                } else {
+                                    "共 ${ui.totalBookCountInScope} 本书"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     },
@@ -240,57 +327,62 @@ fun BookshelfScreen(
                                 )
                             }
                         }
+                    },
+                    actions = {
+                        TextButton(
+                            onClick = { viewModel.applySelection(emptySet()) },
+                            enabled = visibleBookIds.isNotEmpty()
+                        ) {
+                            Text("整理")
+                        }
                     }
                 )
             }
         },
+        bottomBar = {
+            if (!embeddedInHome && pickingMove) {
+                ShelfMovePickBottomBar(
+                    canOfferRoot = ShelfMovePick.canOfferRoot(movePick.books),
+                    onPickRoot = { proposeMove(ShelfMoveTarget(null, ShelfMovePick.ROOT_LABEL)) },
+                    onCancel = { movePickViewModel.exit() },
+                    selectedCount = movePick.books.size,
+                    onCreateFolder = if (!inFolder) {
+                        { showCreateFolder = true }
+                    } else null
+                )
+            } else if (!embeddedInHome && selection.active) {
+                ShelfActionBottomBar(
+                    state = selection,
+                    selectedBooks = selectedBooks,
+                    onRename = {
+                        selectedBooks.singleOrNull()?.let { renameBook = it }
+                    },
+                    onSetCover = {
+                        selectedBooks.singleOrNull()?.let { coverSheetBook = it }
+                    },
+                    onDelete = { pendingDeleteBooks = selectedBooks },
+                    onMove = { startMovePick(selectedBooks) },
+                    onMerge = { pendingMergeBooks = selectedBooks },
+                    onSplit = { pendingSplitBook = selectedBooks.singleOrNull() },
+                    onDisabledAction = { message -> showMessage(message) },
+                    visibleBookIds = visibleBookIds,
+                    onToggleSelectAll = viewModel::toggleSelectAllVisible,
+                    onExit = viewModel::exitMultiSelect
+                )
+            }
+        },
         floatingActionButton = {
-            if (!selection.active && !pickingMove) Box {
-                FloatingActionButton(onClick = { fabMenu = true }) {
-                    Icon(Icons.Default.Add, contentDescription = "添加")
-                }
-                DropdownMenu(expanded = fabMenu, onDismissRequest = { fabMenu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("导入文件") },
-                        onClick = {
-                            fabMenu = false
-                            picker.launch(importMimeTypes)
-                        },
-                        leadingIcon = {
-                            Icon(Icons.Default.Add, contentDescription = null)
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                if (inFolder) "从系统文件夹导入到此处"
-                                else "从系统文件夹导入"
-                            )
-                        },
-                        onClick = {
-                            fabMenu = false
-                            treePicker.launch(null)
-                        },
-                        leadingIcon = {
-                            Icon(Icons.Default.FolderOpen, contentDescription = null)
-                        }
-                    )
-                    if (!inFolder) {
-                        DropdownMenuItem(
-                            text = { Text("新建空文件夹") },
-                            onClick = {
-                                fabMenu = false
-                                showCreateFolder = true
-                            },
-                            leadingIcon = {
-                                Icon(Icons.Default.CreateNewFolder, contentDescription = null)
-                            }
-                        )
-                    }
+            if (!selection.active && !pickingMove && !ui.isImporting) {
+                FloatingActionButton(onClick = { showImportSheet = true }) {
+                    Icon(Icons.Default.Add, contentDescription = "导入或新建")
                 }
             }
         },
-        snackbarHost = { SnackbarHost(snackbar) }
+        snackbarHost = {
+            if (!embeddedInHome) {
+                SnackbarHost(snackbar)
+            }
+        }
     ) { padding ->
         Box(
             modifier = Modifier
@@ -301,235 +393,244 @@ fun BookshelfScreen(
                 EmptyBookshelf(
                     inFolder = inFolder,
                     modifier = Modifier.align(Alignment.Center),
-                    onImport = { picker.launch(importMimeTypes) },
+                    onImport = { picker.launch(BookshelfImportMimeTypes) },
+                    onImportTree = { treePicker.launch(null) },
                     onCreateFolder = if (!inFolder) {
                         { showCreateFolder = true }
                     } else null
                 )
             } else {
                 Column(Modifier.fillMaxSize()) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = viewModel::setSearchQuery,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
-                        singleLine = true,
-                        label = { Text("搜索书名或作者") },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        trailingIcon = {
-                            if (searchQuery.isNotBlank()) {
-                                IconButton(onClick = { viewModel.setSearchQuery("") }) {
-                                    Icon(Icons.Default.Close, contentDescription = "清除搜索")
+                    if (!selection.active && !pickingMove) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = viewModel::setSearchQuery,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+                            singleLine = true,
+                            placeholder = {
+                                Text(
+                                    if (inFolder) "在此文件夹中搜索书名或作者"
+                                    else "搜索书名、作者或文件夹",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            trailingIcon = {
+                                if (searchQuery.isNotBlank()) {
+                                    IconButton(onClick = { viewModel.setSearchQuery("") }) {
+                                        Icon(Icons.Default.Close, contentDescription = "清除搜索")
+                                    }
+                                }
+                            }
+                        )
+                    }
+                    if (shelfItems.isEmpty() && searchQuery.isNotBlank()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = "没有匹配「$searchQuery」的内容",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            FilledTonalButton(onClick = { viewModel.setSearchQuery("") }) {
+                                Text("清除搜索")
+                            }
+                        }
+                    } else {
+                        val columnCount = shelfGridColumnCount()
+                        val dragSession = rememberShelfDragSessionState()
+                        val dragCards = remember(shelfItems) {
+                            shelfItems.map { item ->
+                                when (item) {
+                                    is ShelfItem.Folder ->
+                                        ShelfDragSelect.Card("f-${item.folder.id}", selectable = false)
+                                    is ShelfItem.BookItem ->
+                                        ShelfDragSelect.Card(item.book.id, selectable = true)
                                 }
                             }
                         }
-                    )
-                    if (shelfItems.isEmpty() && searchQuery.isNotBlank()) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(
-                                "没有匹配「$searchQuery」的书或文件夹",
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                            )
-                        }
-                    } else {
-                val gridState = rememberLazyGridState()
-                val columnCount = shelfGridColumnCount()
-                val dragSession = rememberShelfDragSessionState()
-                val dragCards = remember(shelfItems) {
-                    shelfItems.map { item ->
-                        when (item) {
-                            is ShelfItem.Folder ->
-                                ShelfDragSelect.Card("f-${item.folder.id}", selectable = false)
-                            is ShelfItem.BookItem ->
-                                ShelfDragSelect.Card(item.book.id, selectable = true)
-                        }
-                    }
-                }
-                val gridBottomPadding = when {
-                    pickingMove || selection.active -> 96.dp
-                    embeddedInHome -> 40.dp
-                    else -> 16.dp
-                }
-                val cardGestures = pickingMove
-                ShelfDragAutoScroll(
-                    session = dragSession,
-                    gridState = gridState,
-                    columnCount = columnCount,
-                    cards = dragCards,
-                    bottomInset = if (pickingMove || selection.active) 96.dp else 0.dp,
-                    onSelectionChange = viewModel::applySelection
-                )
-                LazyVerticalGrid(
-                    columns = shelfGridCells(),
-                    state = gridState,
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 16.dp,
-                        // 嵌入首页时给底部状态浮层留一点滚动余量
-                        bottom = gridBottomPadding
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .shelfGridSelectGestures(
-                            enabled = !pickingMove && !ui.isImporting,
+                        val gridBottomPadding = if (!selection.active && !pickingMove) 96.dp else 24.dp
+                        val cardGestures = pickingMove
+                        ShelfDragAutoScroll(
+                            session = dragSession,
                             gridState = gridState,
                             columnCount = columnCount,
                             cards = dragCards,
-                            selectedIds = selection.selectedIds,
-                            selectionActive = selection.active,
-                            session = dragSession,
-                            onTap = { index ->
-                                when (val item = shelfItems.getOrNull(index)) {
-                                    is ShelfItem.Folder -> when {
-                                        pickingMove -> proposeMove(
-                                            ShelfMoveTarget(item.folder.id, item.folder.name)
-                                        )
-                                        !selection.active -> onOpenFolder(item.folder.id)
-                                    }
-                                    is ShelfItem.BookItem -> when {
-                                        pickingMove -> { }
-                                        selection.active -> viewModel.toggleSelection(item.book.id)
-                                        else -> onOpenBook(item.book.id)
-                                    }
-                                    null -> { }
-                                }
-                            },
-                            onLongPressTap = { index ->
-                                val item = shelfItems.getOrNull(index)
-                                if (item is ShelfItem.Folder && !pickingMove && !selection.active) {
-                                    pendingFolderAction = item.folder
-                                }
-                            },
-                            onSelectionChange = viewModel::applySelection,
-                            onDragActive = onDragSelectActive
+                            bottomInset = 0.dp,
+                            onSelectionChange = viewModel::applySelection
                         )
-                ) {
-                    items(
-                        shelfItems,
-                        key = {
-                            when (it) {
-                                is ShelfItem.Folder -> "f-${it.folder.id}"
-                                is ShelfItem.BookItem -> "b-${it.book.id}"
-                            }
-                        }
-                    ) { item ->
-                        when (item) {
-                            is ShelfItem.Folder -> {
-                                FolderCard(
-                                    item = item,
-                                    gesturesEnabled = cardGestures,
-                                    onClick = {
-                                        when {
-                                            pickingMove -> proposeMove(
-                                                ShelfMoveTarget(item.folder.id, item.folder.name)
-                                            )
-                                            !selection.active -> onOpenFolder(item.folder.id)
+                        LazyVerticalGrid(
+                            columns = shelfGridCells(),
+                            state = gridState,
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = 12.dp,
+                                bottom = gridBottomPadding
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .shelfGridSelectGestures(
+                                    enabled = !pickingMove && !ui.isImporting,
+                                    gridState = gridState,
+                                    columnCount = columnCount,
+                                    cards = dragCards,
+                                    selectedIds = selection.selectedIds,
+                                    selectionActive = selection.active,
+                                    session = dragSession,
+                                    onTap = { index ->
+                                        when (val item = shelfItems.getOrNull(index)) {
+                                            is ShelfItem.Folder -> when {
+                                                pickingMove -> proposeMove(
+                                                    ShelfMoveTarget(item.folder.id, item.folder.name)
+                                                )
+                                                !selection.active -> onOpenFolder(item.folder.id)
+                                            }
+                                            is ShelfItem.BookItem -> when {
+                                                pickingMove -> Unit
+                                                selection.active -> viewModel.toggleSelection(item.book.id)
+                                                else -> onOpenBook(item.book.id)
+                                            }
+                                            null -> Unit
                                         }
                                     },
-                                    onLongClick = {
-                                        if (!pickingMove && !selection.active) {
-                                            pendingFolderAction = item.folder
-                                        }
-                                    }
-                                )
-                            }
-                            is ShelfItem.BookItem -> {
-                                ShelfBookCard(
-                                    book = item.book,
-                                    selected = item.book.id in selection.selectedIds,
-                                    selectionMode = selection.active,
-                                    gesturesEnabled = cardGestures,
-                                    onClick = {
-                                        when {
-                                            pickingMove -> { }
-                                            selection.active -> viewModel.toggleSelection(item.book.id)
-                                            else -> onOpenBook(item.book.id)
+                                    onLongPressTap = { index ->
+                                        val item = shelfItems.getOrNull(index)
+                                        if (item is ShelfItem.Folder && !pickingMove && !selection.active) {
+                                            pendingFolderAction = item
                                         }
                                     },
-                                    onLongClick = {
-                                        when {
-                                            pickingMove -> { }
-                                            selection.active -> viewModel.toggleSelection(item.book.id)
-                                            else -> viewModel.enterMultiSelect(item.book.id)
-                                        }
-                                    }
+                                    onSelectionChange = viewModel::applySelection,
+                                    onDragActive = onDragSelectActive
                                 )
-                            }
-                        }
-                    }
-                }
-                    }
-                }
-            }
-
-            if (ui.isImporting) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.25f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Card {
-                        Column(
-                            modifier = Modifier.padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            CircularProgressIndicator()
-                            Spacer(Modifier.height(12.dp))
-                            Text("正在导入…")
+                            items(
+                                shelfItems,
+                                key = {
+                                    when (it) {
+                                        is ShelfItem.Folder -> "f-${it.folder.id}"
+                                        is ShelfItem.BookItem -> "b-${it.book.id}"
+                                    }
+                                }
+                            ) { item ->
+                                when (item) {
+                                    is ShelfItem.Folder -> {
+                                        val isCurrentSource = pickingMove &&
+                                            movePick.books.isNotEmpty() &&
+                                            movePick.books.all { it.folderId == item.folder.id }
+                                        FolderCard(
+                                            item = item,
+                                            gesturesEnabled = cardGestures,
+                                            highlighted = ui.highlightFolderId == item.folder.id,
+                                            moveCandidate = pickingMove && !isCurrentSource,
+                                            isCurrentMoveSource = isCurrentSource,
+                                            onClick = {
+                                                when {
+                                                    pickingMove -> proposeMove(
+                                                        ShelfMoveTarget(item.folder.id, item.folder.name)
+                                                    )
+                                                    !selection.active -> onOpenFolder(item.folder.id)
+                                                }
+                                            },
+                                            onLongClick = {
+                                                if (!pickingMove && !selection.active) {
+                                                    pendingFolderAction = item
+                                                }
+                                            }
+                                        )
+                                    }
+                                    is ShelfItem.BookItem -> {
+                                        val folderLabel = if (!inFolder && searchQuery.isNotBlank()) {
+                                            item.book.folderId?.let { ui.folderNames[it] }
+                                        } else {
+                                            null
+                                        }
+                                        ShelfBookCard(
+                                            book = item.book,
+                                            selected = item.book.id in selection.selectedIds,
+                                            selectionMode = selection.active,
+                                            gesturesEnabled = cardGestures,
+                                            dimmed = pickingMove,
+                                            highlighted = ui.highlightBookId == item.book.id,
+                                            folderLabel = folderLabel,
+                                            onClick = {
+                                                when {
+                                                    pickingMove -> Unit
+                                                    selection.active -> viewModel.toggleSelection(item.book.id)
+                                                    else -> onOpenBook(item.book.id)
+                                                }
+                                            },
+                                            onLongClick = {
+                                                when {
+                                                    pickingMove -> Unit
+                                                    selection.active -> viewModel.toggleSelection(item.book.id)
+                                                    else -> viewModel.enterMultiSelect(item.book.id)
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-            }
-
-            // 独立文件夹页：多选 / 点选移动目标底栏取代状态浮层；首页嵌入时由 HomeScreen 统一画
-            if (!embeddedInHome && pickingMove) {
-                ShelfMovePickBottomBar(
-                    canOfferRoot = ShelfMovePick.canOfferRoot(movePick.books),
-                    onPickRoot = { proposeMove(ShelfMoveTarget(null, ShelfMovePick.ROOT_LABEL)) },
-                    onCancel = { movePickViewModel.exit() },
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                )
-            } else if (!embeddedInHome && selection.active) {
-                ShelfActionBottomBar(
-                    state = selection,
-                    selectedBooks = selectedBooks,
-                    onRename = {
-                        selectedBooks.singleOrNull()?.let { renameBook = it }
-                    },
-                    onSetCover = {
-                        selectedBooks.singleOrNull()?.let { book ->
-                            pickingCoverFor = book
-                            coverPicker.launch(arrayOf("image/*"))
-                        }
-                    },
-                    onDelete = { pendingDeleteBooks = selectedBooks },
-                    onMove = { startMovePick(selectedBooks) },
-                    onMerge = { pendingMergeBooks = selectedBooks },
-                    onSplit = { pendingSplitBook = selectedBooks.singleOrNull() },
-                    onDisabledAction = { message ->
-                        scope.launch { snackbar.showSnackbar(message) }
-                    },
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                )
-            } else if (!embeddedInHome &&
-                StatusOverlayVisibility.visibleOnShelfHome(
-                    importing = ui.isImporting,
-                    multiSelecting = selection.active,
-                    pickingMoveTarget = pickingMove
-                )
-            ) {
-                AppBottomStatusBar(
-                    progressPercent = null,
-                    onBackground = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                )
             }
         }
+    }
+
+    if (showImportSheet) {
+        ImportEntrySheet(
+            inFolder = inFolder,
+            onDismiss = { showImportSheet = false },
+            onPickFiles = {
+                showImportSheet = false
+                picker.launch(BookshelfImportMimeTypes)
+            },
+            onPickFolderTree = {
+                showImportSheet = false
+                treePicker.launch(null)
+            },
+            onCreateFolder = if (!inFolder) {
+                {
+                    showImportSheet = false
+                    showCreateFolder = true
+                }
+            } else null
+        )
+    }
+
+    if (ui.isImporting || ui.importProgress != null) {
+        ImportProgressDialog(
+            progress = ui.importProgress,
+            onCancel = viewModel::cancelImport
+        )
+    }
+
+    ui.importSummary?.let { summary ->
+        ImportSummarySheet(
+            summary = summary,
+            currentFolderId = ui.currentFolderId,
+            folderNames = ui.folderNames,
+            onDismiss = viewModel::dismissImportSummary,
+            onOpenFolder = { folderId ->
+                viewModel.dismissImportSummary()
+                onOpenFolder(folderId)
+            },
+            onMoveBookHere = viewModel::moveBookToCurrentFolder,
+            onRetryFailed = viewModel::retryFailedImport
+        )
     }
 
     pendingDeleteBooks?.let { books ->
@@ -544,12 +645,11 @@ fun BookshelfScreen(
     }
 
     pendingMergeBooks?.let { books ->
-        FolderNameDialog(
-            title = "合并为合集",
-            initial = BookCollection.defaultTitle(books),
+        MergeCollectionDialog(
+            books = books,
             onDismiss = { pendingMergeBooks = null },
-            onConfirm = {
-                viewModel.mergeBooks(books, it)
+            onConfirm = { title ->
+                viewModel.mergeBooks(books, title)
                 pendingMergeBooks = null
             }
         )
@@ -571,37 +671,72 @@ fun BookshelfScreen(
             title = "重命名书籍",
             initial = book.title,
             onDismiss = { renameBook = null },
-            onConfirm = {
-                viewModel.renameBook(book, it)
+            onConfirm = { title ->
+                viewModel.renameBook(book, title)
+                viewModel.exitMultiSelect()
                 renameBook = null
             }
         )
     }
 
-    // 文件夹操作
-    pendingFolderAction?.let { folder ->
+    coverSheetBook?.let { book ->
+        BookCoverActionSheet(
+            book = book,
+            onDismiss = { coverSheetBook = null },
+            onPickFromGallery = {
+                pickingCoverFor = book
+                coverSheetBook = null
+                coverPicker.launch(arrayOf("image/*"))
+            },
+            onResetDefault = {
+                viewModel.resetCustomCover(book)
+                viewModel.exitMultiSelect()
+                coverSheetBook = null
+            }
+        )
+    }
+
+    pendingFolderAction?.let { folderItem ->
+        FolderActionSheet(
+            item = folderItem,
+            onDismiss = { pendingFolderAction = null },
+            onRename = {
+                renameFolder = folderItem.folder
+                pendingFolderAction = null
+            },
+            onDissolve = {
+                viewModel.deleteFolder(folderItem.folder, deleteBooks = false)
+                pendingFolderAction = null
+            },
+            onDeleteAll = {
+                pendingDeleteFolderAll = folderItem
+                pendingFolderAction = null
+            }
+        )
+    }
+
+    pendingDeleteFolderAll?.let { folderItem ->
         AlertDialog(
-            onDismissRequest = { pendingFolderAction = null },
-            title = { Text(folder.name) },
-            text = { Text("管理此文件夹") },
+            onDismissRequest = { pendingDeleteFolderAll = null },
+            title = { Text("删除「${folderItem.folder.name}」及其中书籍？") },
+            text = {
+                Text(
+                    "将从书架移除该文件夹及其中共 ${folderItem.bookCount} 本书的进度与书签，不会删除手机原文件。",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
             confirmButton = {
-                TextButton(onClick = {
-                    renameFolder = folder
-                    pendingFolderAction = null
-                }) { Text("重命名") }
+                TextButton(
+                    onClick = {
+                        viewModel.deleteFolder(folderItem.folder, deleteBooks = true)
+                        pendingDeleteFolderAll = null
+                    }
+                ) {
+                    Text("确认删除", color = MaterialTheme.colorScheme.error)
+                }
             },
             dismissButton = {
-                Row {
-                    TextButton(onClick = {
-                        viewModel.deleteFolder(folder, deleteBooks = false)
-                        pendingFolderAction = null
-                    }) { Text("删除(书籍保留)") }
-                    TextButton(onClick = {
-                        viewModel.deleteFolder(folder, deleteBooks = true)
-                        pendingFolderAction = null
-                    }) { Text("删除全部") }
-                    TextButton(onClick = { pendingFolderAction = null }) { Text("取消") }
-                }
+                TextButton(onClick = { pendingDeleteFolderAll = null }) { Text("取消") }
             }
         )
     }
@@ -646,11 +781,435 @@ fun BookshelfScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ImportEntrySheet(
+    inFolder: Boolean,
+    onDismiss: () -> Unit,
+    onPickFiles: () -> Unit,
+    onPickFolderTree: () -> Unit,
+    onCreateFolder: (() -> Unit)?
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp)
+        ) {
+            Text(
+                text = if (inFolder) "导入到此文件夹" else "添加到书架",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+            )
+            HorizontalDivider()
+            SheetOptionRow(
+                icon = Icons.Filled.UploadFile,
+                title = "导入电子书",
+                subtitle = "支持多选 · TXT / MD / EPUB / PDF / DOCX",
+                onClick = onPickFiles
+            )
+            SheetOptionRow(
+                icon = Icons.Filled.FolderOpen,
+                title = if (inFolder) "从系统文件夹导入到此处" else "从系统文件夹导入",
+                subtitle = if (inFolder) {
+                    "连带导入子目录中的电子书与 Markdown 本地配图"
+                } else {
+                    "自动创建同名文件夹，连带导入子目录与 Markdown 本地配图"
+                },
+                onClick = onPickFolderTree
+            )
+            if (onCreateFolder != null) {
+                SheetOptionRow(
+                    icon = Icons.Filled.CreateNewFolder,
+                    title = "新建空文件夹",
+                    subtitle = "手动创建书架分类文件夹",
+                    onClick = onCreateFolder
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FolderActionSheet(
+    item: ShelfItem.Folder,
+    onDismiss: () -> Unit,
+    onRename: () -> Unit,
+    onDissolve: () -> Unit,
+    onDeleteAll: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp)
+        ) {
+            Text(
+                text = item.folder.name,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 2.dp)
+            )
+            Text(
+                text = "共 ${item.bookCount} 本书",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp)
+            )
+            HorizontalDivider()
+            SheetOptionRow(
+                icon = Icons.Filled.DriveFileRenameOutline,
+                title = "重命名文件夹",
+                subtitle = "修改文件夹名称",
+                onClick = onRename
+            )
+            SheetOptionRow(
+                icon = Icons.Filled.FolderOff,
+                title = "解散文件夹（书籍移回根书架）",
+                subtitle = "仅移除文件夹，保留其中全部书籍与阅读进度",
+                onClick = onDissolve
+            )
+            SheetOptionRow(
+                icon = Icons.Filled.Delete,
+                title = "删除文件夹及书架书籍",
+                subtitle = "移除此文件夹与其中书籍记录（不删除手机原文件）",
+                destructive = true,
+                onClick = onDeleteAll
+            )
+        }
+    }
+}
+
+@Composable
+private fun SheetOptionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    destructive: Boolean = false,
+    onClick: () -> Unit
+) {
+    val tint = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = tint)
+        Spacer(Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = tint
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun ImportProgressDialog(
+    progress: ImportProgress?,
+    onCancel: () -> Unit
+) {
+    var cancelPending by remember { mutableStateOf(false) }
+    val active = progress?.takeIf { it.phase == ImportPhase.IMPORTING }
+    AlertDialog(
+        onDismissRequest = {},
+        title = {
+            Text(
+                if (active == null) "正在扫描文件夹…"
+                else "正在导入 ${active.current} / ${active.total}"
+            )
+        },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                if (active == null) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    val name = progress?.currentName.orEmpty()
+                    if (name.isNotBlank()) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    val fraction = if (active.total > 0) {
+                        (active.current.toFloat() / active.total.toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    LinearProgressIndicator(
+                        progress = { fraction },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = active.currentName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    cancelPending = true
+                    onCancel()
+                },
+                enabled = !cancelPending
+            ) {
+                Text(if (cancelPending) "正在取消…" else "取消剩余导入")
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ImportSummarySheet(
+    summary: ImportSummary,
+    currentFolderId: String?,
+    folderNames: Map<String, String>,
+    onDismiss: () -> Unit,
+    onOpenFolder: (String) -> Unit,
+    onMoveBookHere: (Book) -> Unit,
+    onRetryFailed: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var movedBookIds by remember(summary) { mutableStateOf(emptySet<String>()) }
+    val heading = when {
+        summary.cancelled -> "导入已取消"
+        summary.importedBooks.isEmpty() && summary.reusedBooks.isEmpty() && summary.errors.isNotEmpty() -> "导入未成功"
+        else -> "导入完成"
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(
+                text = heading,
+                style = MaterialTheme.typography.headlineSmall
+            )
+
+            if (summary.importedBooks.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "新增成功 ${summary.importedBooks.size} 本",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        summary.createdFolder?.let { folder ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "已归入文件夹「${folder.name}」",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp)
+                                )
+                                FilledTonalButton(onClick = { onOpenFolder(folder.id) }) {
+                                    Text("打开文件夹")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (summary.reusedBooks.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "已在书架跳过 ${summary.reusedBooks.size} 本",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    summary.reusedBooks.forEach { book ->
+                        val location = book.folderId?.let { folderNames[it] ?: "文件夹" } ?: "根书架"
+                        val alreadyHere = book.folderId == currentFolderId
+                        val moved = book.id in movedBookIds
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
+                            ) {
+                                Text(
+                                    text = book.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "当前位于：$location",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (!alreadyHere && !moved) {
+                                TextButton(
+                                    onClick = {
+                                        onMoveBookHere(book)
+                                        movedBookIds = movedBookIds + book.id
+                                    }
+                                ) {
+                                    Text("移到此处")
+                                }
+                            } else if (moved) {
+                                Text(
+                                    text = "已移到此处",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (summary.missingImageBooks.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Filled.Warning,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Markdown 本地配图缺失",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                        summary.missingImageBooks.forEach { (title, count) ->
+                            Text(
+                                text = "• 「$title」缺少 $count 张本地图片",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                        Text(
+                            text = "建议改用「从系统文件夹导入」，选择包含文档和图片目录的文件夹即可一并导入配图。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                        )
+                    }
+                }
+            }
+
+            if (summary.errors.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "失败 ${summary.errors.size} 项",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    summary.errors.forEach { err ->
+                        Text(
+                            text = "• $err",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (summary.failedUris.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        FilledTonalButton(onClick = onRetryFailed) {
+                            Icon(
+                                Icons.Filled.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("重试失败项")
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(4.dp))
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("完成")
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
 @Composable
 private fun EmptyBookshelf(
     inFolder: Boolean,
     modifier: Modifier = Modifier,
     onImport: () -> Unit,
+    onImportTree: () -> Unit,
     onCreateFolder: (() -> Unit)?
 ) {
     Column(
@@ -661,7 +1220,7 @@ private fun EmptyBookshelf(
             if (inFolder) Icons.Default.Folder else Icons.AutoMirrored.Filled.MenuBook,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.height(64.dp)
+            modifier = Modifier.size(64.dp)
         )
         Spacer(Modifier.height(16.dp))
         Text(
@@ -670,23 +1229,26 @@ private fun EmptyBookshelf(
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            if (inFolder) "可导入文件，或从系统文件夹批量导入到此处"
-            else "可导入文件 / 从系统文件夹导入，或新建空文件夹",
+            "支持 TXT / MD / EPUB / PDF / DOCX",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(20.dp))
-        TextButton(onClick = onImport) { Text("导入文件") }
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onImport) {
+            Text("导入电子书")
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(onClick = onImportTree) {
+            Text(if (inFolder) "从系统文件夹导入到此处" else "从系统文件夹导入")
+        }
         if (onCreateFolder != null) {
+            Spacer(Modifier.height(4.dp))
             TextButton(onClick = onCreateFolder) { Text("新建空文件夹") }
         }
     }
 }
 
-/**
- * 书架网格列数：卡片宽度随屏宽相对变化（约 1/3 屏宽起步），不写死 dp。
- * 手机约 3 列，大屏/平板 5–8 列。
- */
 @Composable
 fun shelfGridColumnCount(): Int {
     val widthDp = LocalConfiguration.current.screenWidthDp
@@ -696,29 +1258,28 @@ fun shelfGridColumnCount(): Int {
 @Composable
 fun shelfGridCells(): GridCells = GridCells.Fixed(shelfGridColumnCount())
 
-/** 书籍与文件夹卡片共用的封面比例、底部信息区高度，保证同一网格行视觉等高。 */
 internal const val ShelfCardCoverAspect = 0.72f
-internal val ShelfCardFooterHeight = 80.dp
+internal val ShelfCardFooterHeight = 96.dp
 
 @Composable
 private fun ShelfCardFooter(
     title: String,
-    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+    content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .height(ShelfCardFooterHeight)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
         Text(
-            title,
-            maxLines = 1,
+            text = title,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.weight(1f))
         content()
     }
 }
@@ -729,11 +1290,27 @@ private fun FolderCard(
     item: ShelfItem.Folder,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    gesturesEnabled: Boolean = true
+    gesturesEnabled: Boolean = true,
+    highlighted: Boolean = false,
+    moveCandidate: Boolean = false,
+    isCurrentMoveSource: Boolean = false
 ) {
+    val borderColor = if (highlighted || moveCandidate) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        null
+    }
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer { alpha = if (isCurrentMoveSource) 0.45f else 1f }
+            .then(
+                if (borderColor != null) {
+                    Modifier.border(2.5.dp, borderColor, RoundedCornerShape(16.dp))
+                } else {
+                    Modifier
+                }
+            )
             .then(
                 if (gesturesEnabled) {
                     Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
@@ -756,7 +1333,6 @@ private fun FolderCard(
                         )
                     )
             ) {
-                // 封面预览拼贴
                 val covers = item.previewCoverPaths
                 if (covers.isNotEmpty()) {
                     FolderCoverCollage(
@@ -776,15 +1352,30 @@ private fun FolderCard(
                             .size(72.dp)
                     )
                 }
+                val badgeText = when {
+                    moveCandidate -> "点此移入"
+                    isCurrentMoveSource -> "当前所在"
+                    else -> "文件夹"
+                }
+                val badgeBg = if (moveCandidate) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    Color.Black.copy(alpha = 0.45f)
+                }
+                val badgeFg = if (moveCandidate) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    Color.White
+                }
                 Text(
-                    text = "文件夹",
+                    text = badgeText,
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White,
+                    color = badgeFg,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(8.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color.Black.copy(alpha = 0.35f))
+                        .background(badgeBg)
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
@@ -792,7 +1383,9 @@ private fun FolderCard(
                 Text(
                     "${item.bookCount} 本",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -822,15 +1415,21 @@ private fun FolderCoverCollage(
                 modifier = Modifier.fillMaxSize()
             )
             else -> {
-                // 2x2
                 Column(Modifier.fillMaxSize()) {
-                    Row(Modifier.weight(1f).fillMaxWidth()) {
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
                         bitmaps.getOrNull(0)?.let {
                             Image(
                                 bitmap = it,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.weight(1f).fillMaxSize().padding(1.dp)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxSize()
+                                    .padding(1.dp)
                             )
                         }
                         bitmaps.getOrNull(1)?.let {
@@ -838,18 +1437,28 @@ private fun FolderCoverCollage(
                                 bitmap = it,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.weight(1f).fillMaxSize().padding(1.dp)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxSize()
+                                    .padding(1.dp)
                             )
                         }
                     }
                     if (bitmaps.size > 2) {
-                        Row(Modifier.weight(1f).fillMaxWidth()) {
+                        Row(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) {
                             bitmaps.getOrNull(2)?.let {
                                 Image(
                                     bitmap = it,
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier.weight(1f).fillMaxSize().padding(1.dp)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxSize()
+                                        .padding(1.dp)
                                 )
                             }
                             bitmaps.getOrNull(3)?.let {
@@ -857,7 +1466,10 @@ private fun FolderCoverCollage(
                                     bitmap = it,
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier.weight(1f).fillMaxSize().padding(1.dp)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxSize()
+                                        .padding(1.dp)
                                 )
                             } ?: Spacer(Modifier.weight(1f))
                         }
@@ -876,9 +1488,10 @@ fun ShelfBookCard(
     onLongClick: () -> Unit = {},
     selected: Boolean = false,
     selectionMode: Boolean = false,
-    onMove: () -> Unit = {},
-    showMove: Boolean = false,
-    gesturesEnabled: Boolean = true
+    gesturesEnabled: Boolean = true,
+    dimmed: Boolean = false,
+    highlighted: Boolean = false,
+    folderLabel: String? = null
 ) {
     val bookDir = remember(book.localPath) { CoverGenerator.bookDirOf(book.localPath) }
     val coverFile = remember(book.coverPath, bookDir) {
@@ -898,18 +1511,34 @@ fun ShelfBookCard(
         revision = book.updatedAt
     )
 
+    val progressText = when {
+        book.lastOpenedAt == 0L -> "未读"
+        book.progressPercent >= 0.995f -> "已读完"
+        else -> "已读 ${(book.progressPercent.coerceIn(0f, 1f) * 100f).roundToInt()}%"
+    }
+    val subtitleText = if (!folderLabel.isNullOrBlank()) {
+        "$progressText · $folderLabel"
+    } else {
+        progressText
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer { alpha = if (dimmed) 0.38f else 1f }
             .then(
-                if (selected) {
-                    Modifier.border(
+                when {
+                    highlighted -> Modifier.border(
+                        2.5.dp,
+                        MaterialTheme.colorScheme.primary,
+                        RoundedCornerShape(16.dp)
+                    )
+                    selected -> Modifier.border(
                         2.dp,
                         MaterialTheme.colorScheme.primary,
                         RoundedCornerShape(16.dp)
                     )
-                } else {
-                    Modifier
+                    else -> Modifier
                 }
             )
             .then(
@@ -937,28 +1566,6 @@ fun ShelfBookCard(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(64.dp)
-                                .align(Alignment.BottomCenter)
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))
-                                    )
-                                )
-                        )
-                        Text(
-                            text = book.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(10.dp)
-                        )
                     }
                     !excerpt.isNullOrBlank() && book.format.isEbook -> {
                         TextExcerptCover(
@@ -977,6 +1584,14 @@ fun ShelfBookCard(
                     }
                 }
 
+                if (selected) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
+                    )
+                }
+
                 FormatBadge(
                     format = book.format,
                     modifier = Modifier
@@ -985,22 +1600,33 @@ fun ShelfBookCard(
                 )
 
                 if (selectionMode) {
-                    Icon(
-                        imageVector = if (selected) {
-                            Icons.Filled.CheckCircle
-                        } else {
-                            Icons.Outlined.Circle
-                        },
-                        contentDescription = if (selected) "已选中" else "未选中",
-                        tint = if (selected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            Color.White
-                        },
+                    Box(
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(8.dp)
-                    )
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.surface
+                                else Color.Black.copy(alpha = 0.45f)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (selected) {
+                                Icons.Filled.CheckCircle
+                            } else {
+                                Icons.Outlined.Circle
+                            },
+                            contentDescription = if (selected) "已选中" else "未选中",
+                            tint = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                Color.White
+                            },
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
 
@@ -1014,9 +1640,11 @@ fun ShelfBookCard(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "${(book.progressPercent * 100).toInt()}%",
+                    text = subtitleText,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

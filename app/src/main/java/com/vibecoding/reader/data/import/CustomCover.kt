@@ -11,6 +11,13 @@ object CustomCover {
 
     fun destFile(bookDir: File): File = File(bookDir, FILE_NAME)
 
+    fun fileIn(bookDir: File): File = destFile(bookDir)
+
+    fun deleteIn(bookDir: File): Boolean {
+        val file = fileIn(bookDir)
+        return !file.exists() || file.delete()
+    }
+
     fun writeToBookDir(
         bookDir: File,
         imageBytes: ByteArray,

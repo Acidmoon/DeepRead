@@ -60,6 +60,11 @@ private val DarkColors = darkColorScheme(
 )
 
 private val ReaderTypography = Typography(
+    headlineSmall = TextStyle(
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        fontWeight = FontWeight.SemiBold
+    ),
     titleMedium = TextStyle(
         fontSize = 17.sp,
         lineHeight = 23.sp,
@@ -96,8 +101,8 @@ private val ReaderTypography = Typography(
         fontWeight = FontWeight.Medium
     ),
     labelSmall = TextStyle(
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
         fontWeight = FontWeight.Normal
     )
 )

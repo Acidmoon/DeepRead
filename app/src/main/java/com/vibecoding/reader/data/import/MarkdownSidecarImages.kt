@@ -8,19 +8,26 @@ import java.io.InputStream
  * 把 Markdown 引用的本地图片安全复制到书籍目录，并改写为相对路径 media/...
  */
 object MarkdownSidecarImages {
-    private val mdImage = Regex("""!\[([^\]]*)]\(([^)]+)\)""")
-    private val htmlImg = Regex("""(?i)<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["'][^>]*>""")
+    private val mdImage = Regex(
+        """(!\[[^\]]*]\(\s*)(?:<([^>\r\n]+)>|([^)\r\n]+?))((?:\s+(?:"[^"\r\n]*"|'[^'\r\n]*'))?\s*\))"""
+    )
+    private val htmlImg = Regex(
+        """(?i)(<img\b[^>]*?\bsrc\s*=\s*)(["'])([^"']+)(\2[^>]*>)"""
+    )
 
     fun findLocalSources(markdown: String): List<String> {
         val out = ArrayList<String>()
-        mdImage.findAll(markdown).forEach { out += it.groupValues[2].trim() }
-        htmlImg.findAll(markdown).forEach { out += it.groupValues[1].trim() }
+        mdImage.findAll(markdown).forEach { m ->
+            val raw = m.groupValues[2].ifEmpty { m.groupValues[3] }.trim()
+            if (raw.isNotEmpty()) out += raw
+        }
+        htmlImg.findAll(markdown).forEach { m ->
+            val raw = m.groupValues[3].trim()
+            if (raw.isNotEmpty()) out += raw
+        }
         return out.distinct()
     }
 
-    /**
-     * @return 改写后的 markdown 与成功复制的图片数
-     */
     fun copyAndRewrite(
         markdown: String,
         sourceBase: File,
@@ -47,21 +54,20 @@ object MarkdownSidecarImages {
             }
         }
         if (mapped.isEmpty()) return markdown to 0
-        var rewritten = markdown
-        for ((from, to) in mapped) {
-            rewritten = rewritten.replace(from, to)
-        }
-        return rewritten to copied
+        return applyRewrite(markdown, mapped) to copied
     }
 
-    /**
-     * 仅改写已经给出的「原引用 -> media/相对路径」映射（供 DocumentFile 导入使用）。
-     */
     fun applyRewrite(markdown: String, mapped: Map<String, String>): String {
         if (mapped.isEmpty()) return markdown
-        var rewritten = markdown
-        for ((from, to) in mapped) {
-            rewritten = rewritten.replace(from, to)
+        var rewritten = mdImage.replace(markdown) { m ->
+            val src = m.groupValues[2].ifEmpty { m.groupValues[3] }.trim()
+            val replacement = mapped[src] ?: return@replace m.value
+            "${m.groupValues[1]}$replacement${m.groupValues[4]}"
+        }
+        rewritten = htmlImg.replace(rewritten) { m ->
+            val src = m.groupValues[3].trim()
+            val replacement = mapped[src] ?: return@replace m.value
+            "${m.groupValues[1]}${m.groupValues[2]}$replacement${m.groupValues[4]}"
         }
         return rewritten
     }

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.vibecoding.reader.data.import.BookImporter
+import com.vibecoding.reader.data.import.ImportProgress
 import com.vibecoding.reader.data.import.ImportResult
 import com.vibecoding.reader.data.repo.BookRepository
 import com.vibecoding.reader.data.repo.FolderRepository
@@ -15,6 +16,7 @@ import com.vibecoding.reader.domain.bookshelf.ShelfSearch
 import com.vibecoding.reader.domain.model.Book
 import com.vibecoding.reader.domain.model.BookFolder
 import com.vibecoding.reader.domain.model.ShelfItem
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,13 +29,29 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicBoolean
+
+data class ImportSummary(
+    val importedBooks: List<Book>,
+    val reusedBooks: List<Book>,
+    val errors: List<String>,
+    val missingImageBooks: List<Pair<String, Int>>,
+    val createdFolder: BookFolder?,
+    val cancelled: Boolean,
+    val failedUris: List<Uri> = emptyList()
+)
 
 data class BookshelfUiState(
     val isImporting: Boolean = false,
     val message: String? = null,
-    /** null = 根书架；非空 = 文件夹内 */
     val currentFolderId: String? = null,
-    val currentFolderName: String? = null
+    val currentFolderName: String? = null,
+    val importProgress: ImportProgress? = null,
+    val importSummary: ImportSummary? = null,
+    val highlightBookId: String? = null,
+    val highlightFolderId: String? = null,
+    val folderNames: Map<String, String> = emptyMap(),
+    val totalBookCountInScope: Int = 0
 )
 
 class BookshelfViewModel(
@@ -55,6 +73,9 @@ class BookshelfViewModel(
 
     private val _selection = MutableStateFlow(ShelfMultiSelectState())
     val selection: StateFlow<ShelfMultiSelectState> = _selection.asStateFlow()
+
+    private val importCancelRequested = AtomicBoolean(false)
+    private val importingGuard = AtomicBoolean(false)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val rawShelfItems: StateFlow<List<ShelfItem>> = _folderId
@@ -93,13 +114,14 @@ class BookshelfViewModel(
     private val coverEnsuredIds = Collections.synchronizedSet(mutableSetOf<String>())
 
     init {
-        if (initialFolderId != null) {
-            viewModelScope.launch {
-                val f = folderRepository.getFolder(initialFolderId)
-                _ui.update {
-                    it.copy(
-                        currentFolderId = initialFolderId,
-                        currentFolderName = f?.name
+        viewModelScope.launch {
+            folderRepository.observeFolders().collect { folders ->
+                val names = folders.associate { it.id to it.name }
+                val activeId = _folderId.value
+                _ui.update { state ->
+                    state.copy(
+                        folderNames = names,
+                        currentFolderName = if (activeId == null) null else names[activeId] ?: state.currentFolderName
                     )
                 }
             }
@@ -107,6 +129,14 @@ class BookshelfViewModel(
 
         viewModelScope.launch {
             rawShelfItems.collect { items ->
+                val totalCount = items.sumOf { item ->
+                    when (item) {
+                        is ShelfItem.BookItem -> 1
+                        is ShelfItem.Folder -> item.bookCount
+                    }
+                }
+                _ui.update { it.copy(totalBookCountInScope = totalCount) }
+
                 val bookIds = items.filterIsInstance<ShelfItem.BookItem>().map { it.book.id }.toSet()
                 _selection.update { ShelfMultiSelect.prune(it, bookIds) }
                 items.filterIsInstance<ShelfItem.BookItem>().forEach { item ->
@@ -125,7 +155,6 @@ class BookshelfViewModel(
         _selection.value = ShelfMultiSelect.enter(bookId)
     }
 
-    /** 拖选过程中整体替换当前选中集合，并确保进入多选。 */
     fun applySelection(ids: Set<String>) {
         val available = shelfItems.value
             .filterIsInstance<ShelfItem.BookItem>()
@@ -151,7 +180,6 @@ class BookshelfViewModel(
         _selection.value = ShelfMultiSelect.exit()
     }
 
-    /** 按 id 解析书籍，包含被搜索过滤掉但仍被选中的条目。 */
     fun resolveBooks(ids: Set<String>): List<Book> {
         if (ids.isEmpty()) return emptyList()
         val fromRaw = rawShelfItems.value.filterIsInstance<ShelfItem.BookItem>().map { it.book }
@@ -159,94 +187,198 @@ class BookshelfViewModel(
         return (fromRaw + fromVisible).distinctBy { it.id }.filter { it.id in ids }
     }
 
-    fun import(uris: List<Uri>) {
-        if (uris.isEmpty()) return
-        viewModelScope.launch {
-            _ui.update { it.copy(isImporting = true, message = null) }
-            val folderId = _folderId.value
-            val result = bookImporter.importUris(uris, folderId = folderId)
-            result.books.forEach { coverEnsuredIds.add(it.id) }
-            folderId?.let { folderRepository.touchFolder(it) }
-            _ui.update {
-                it.copy(
-                    isImporting = false,
-                    message = formatImportMessage(result, folderId != null)
-                )
-            }
+    fun cancelImport() {
+        if (_ui.value.isImporting) {
+            importCancelRequested.set(true)
         }
     }
 
-    /**
-     * 从系统已有目录导入：
-     * 根书架 → 新建同名文件夹并导入；
-     * 文件夹内 → 导入到当前文件夹。
-     */
-    fun importFromTree(treeUri: Uri) {
+    fun dismissImportSummary() {
+        _ui.update { it.copy(importSummary = null) }
+    }
+
+    fun clearHighlight() {
+        _ui.update { it.copy(highlightBookId = null, highlightFolderId = null) }
+    }
+
+    fun import(uris: List<Uri>) {
+        importIntoFolder(uris, targetFolderId = _folderId.value, createdFolder = null)
+    }
+
+    fun retryFailedImport() {
+        val summary = _ui.value.importSummary ?: return
+        val failed = summary.failedUris
+        if (failed.isEmpty()) return
+        val targetFolderId = summary.createdFolder?.id ?: _folderId.value
+        dismissImportSummary()
+        importIntoFolder(failed, targetFolderId = targetFolderId, createdFolder = summary.createdFolder)
+    }
+
+    private fun importIntoFolder(
+        uris: List<Uri>,
+        targetFolderId: String?,
+        createdFolder: BookFolder?
+    ) {
+        if (uris.isEmpty()) return
+        if (_ui.value.isImporting || !importingGuard.compareAndSet(false, true)) return
+        importCancelRequested.set(false)
         viewModelScope.launch {
-            _ui.update { it.copy(isImporting = true, message = null) }
-            runCatching {
-                bookImporter.importFromTree(
-                    treeUri = treeUri,
-                    existingFolderId = _folderId.value
+            _ui.update {
+                it.copy(
+                    isImporting = true,
+                    message = null,
+                    importProgress = null,
+                    importSummary = null
                 )
-            }.onSuccess { treeResult ->
-                treeResult.result.books.forEach { coverEnsuredIds.add(it.id) }
-                val folderHint = treeResult.folder?.let { "到「${it.name}」" }
-                    ?: if (_folderId.value != null) "到当前文件夹" else ""
-                val msg = buildString {
-                    val fresh = treeResult.result.books.size - treeResult.result.reusedCount
-                    if (fresh > 0) {
-                        append("已从目录导入 ${fresh} 本")
-                        append(folderHint)
-                    }
-                    if (treeResult.result.reusedCount > 0) {
-                        if (isNotEmpty()) append("，")
-                        append("${treeResult.result.reusedCount} 本已在书架中，未重复导入")
-                    }
-                    if (treeResult.result.errors.isNotEmpty()) {
-                        if (isNotEmpty()) append("；")
-                        append(treeResult.result.errors.first())
-                        if (treeResult.result.errors.size > 1) {
-                            append(" 等${treeResult.result.errors.size}个问题")
-                        }
-                    }
-                    if (isEmpty()) append("目录中没有可导入的文件")
+            }
+            try {
+                val result = bookImporter.importUris(
+                    uris = uris,
+                    folderId = targetFolderId,
+                    onProgress = { progress ->
+                        _ui.update { it.copy(importProgress = progress) }
+                    },
+                    isCancelled = { importCancelRequested.get() }
+                )
+                result.imported.forEach { coverEnsuredIds.add(it.id) }
+                result.reusedBooks.forEach { coverEnsuredIds.add(it.id) }
+                if (result.imported.isNotEmpty()) {
+                    targetFolderId?.let { folderRepository.touchFolder(it) }
                 }
-                _ui.update { it.copy(isImporting = false, message = msg) }
-            }.onFailure { e ->
+                applyImportOutcome(
+                    result = result,
+                    createdFolder = createdFolder,
+                    intoExistingFolder = targetFolderId != null && createdFolder == null
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
                 _ui.update {
                     it.copy(
                         isImporting = false,
-                        message = e.message ?: "文件夹导入失败"
+                        importProgress = null,
+                        importSummary = ImportSummary(
+                            importedBooks = emptyList(),
+                            reusedBooks = emptyList(),
+                            errors = listOf(e.message ?: "导入失败"),
+                            missingImageBooks = emptyList(),
+                            createdFolder = createdFolder,
+                            cancelled = false,
+                            failedUris = uris
+                        )
                     )
                 }
+            } finally {
+                importingGuard.set(false)
             }
         }
     }
 
-    private fun formatImportMessage(
+    fun importFromTree(treeUri: Uri) {
+        if (_ui.value.isImporting || !importingGuard.compareAndSet(false, true)) return
+        importCancelRequested.set(false)
+        viewModelScope.launch {
+            _ui.update {
+                it.copy(
+                    isImporting = true,
+                    message = null,
+                    importProgress = null,
+                    importSummary = null
+                )
+            }
+            try {
+                val treeResult = bookImporter.importFromTree(
+                    treeUri = treeUri,
+                    existingFolderId = _folderId.value,
+                    onProgress = { progress ->
+                        _ui.update { it.copy(importProgress = progress) }
+                    },
+                    isCancelled = { importCancelRequested.get() }
+                )
+                treeResult.result.imported.forEach { coverEnsuredIds.add(it.id) }
+                treeResult.result.reusedBooks.forEach { coverEnsuredIds.add(it.id) }
+                applyImportOutcome(
+                    result = treeResult.result,
+                    createdFolder = treeResult.folder,
+                    intoExistingFolder = _folderId.value != null
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                _ui.update {
+                    it.copy(
+                        isImporting = false,
+                        importProgress = null,
+                        importSummary = ImportSummary(
+                            importedBooks = emptyList(),
+                            reusedBooks = emptyList(),
+                            errors = listOf(e.message ?: "文件夹导入失败"),
+                            missingImageBooks = emptyList(),
+                            createdFolder = null,
+                            cancelled = false
+                        )
+                    )
+                }
+            } finally {
+                importingGuard.set(false)
+            }
+        }
+    }
+
+    private fun applyImportOutcome(
         result: ImportResult,
-        intoFolder: Boolean
-    ): String? = buildString {
-        val fresh = result.books.size - result.reusedCount
-        if (fresh > 0) {
-            append("已导入 $fresh 本")
-            if (intoFolder) append("到当前文件夹")
+        createdFolder: BookFolder?,
+        intoExistingFolder: Boolean
+    ) {
+        val simpleSingleSuccess = result.imported.size == 1 &&
+            result.reusedBooks.isEmpty() &&
+            result.errors.isEmpty() &&
+            result.missingLocalImageBooks.isEmpty() &&
+            !result.cancelled
+
+        if (simpleSingleSuccess) {
+            val book = result.imported.first()
+            val msg = when {
+                createdFolder != null -> "已导入「${book.title}」到「${createdFolder.name}」"
+                intoExistingFolder -> "已导入「${book.title}」到当前文件夹"
+                else -> "已导入「${book.title}」"
+            }
+            _ui.update {
+                it.copy(
+                    isImporting = false,
+                    importProgress = null,
+                    message = msg,
+                    importSummary = null,
+                    highlightBookId = if (createdFolder == null) book.id else null,
+                    highlightFolderId = createdFolder?.id
+                )
+            }
+            return
         }
-        if (result.reusedCount > 0) {
-            if (isNotEmpty()) append("，")
-            append("${result.reusedCount} 本已在书架中，未重复导入")
+
+        val summary = ImportSummary(
+            importedBooks = result.imported,
+            reusedBooks = result.reusedBooks,
+            errors = result.errors,
+            missingImageBooks = result.missingLocalImageBooks,
+            createdFolder = createdFolder,
+            cancelled = result.cancelled,
+            failedUris = result.failedUris
+        )
+        _ui.update {
+            it.copy(
+                isImporting = false,
+                importProgress = null,
+                message = null,
+                importSummary = summary,
+                highlightBookId = if (createdFolder == null) result.imported.firstOrNull()?.id else null,
+                highlightFolderId = createdFolder?.id
+            )
         }
-        if (result.errors.isNotEmpty()) {
-            if (isNotEmpty()) append("；")
-            append(result.errors.first())
-            if (result.errors.size > 1) append(" 等${result.errors.size}个错误")
-        }
-    }.ifBlank { null }
+    }
 
     fun createFolder(name: String) {
         viewModelScope.launch {
-            // 仅在根目录创建文件夹
             if (_folderId.value != null) {
                 _ui.update { it.copy(message = "请在根书架创建文件夹") }
                 return@launch
@@ -259,9 +391,6 @@ class BookshelfViewModel(
     fun renameFolder(folder: BookFolder, name: String) {
         viewModelScope.launch {
             folderRepository.renameFolder(folder.id, name)
-            if (_folderId.value == folder.id) {
-                _ui.update { it.copy(currentFolderName = name.trim().ifBlank { folder.name }) }
-            }
             _ui.update { it.copy(message = "已重命名") }
         }
     }
@@ -301,15 +430,20 @@ class BookshelfViewModel(
         moveBooks(listOf(book), folderId)
     }
 
+    fun moveBookToCurrentFolder(book: Book) {
+        val currentId = _folderId.value
+        if (book.folderId == currentId) {
+            _ui.update { it.copy(message = "「${book.title}」已在当前位置") }
+            return
+        }
+        moveBooks(listOf(book), currentId)
+    }
+
     fun moveBooks(books: List<Book>, folderId: String?) {
         if (books.isEmpty()) return
         viewModelScope.launch {
-            val folderIds = if (folderId == null) {
-                emptySet()
-            } else {
-                val exists = folderRepository.getFolder(folderId) != null
-                if (exists) setOf(folderId) else emptySet()
-            }
+            val targetFolder = folderId?.let { folderRepository.getFolder(it) }
+            val folderIds = if (targetFolder != null) setOf(targetFolder.id) else emptySet()
             if (!ShelfMultiSelect.isValidMoveTarget(
                     folderId,
                     folderIds,
@@ -322,11 +456,12 @@ class BookshelfViewModel(
             bookRepository.moveBooks(books.map { it.id }, folderId)
             folderId?.let { folderRepository.touchFolder(it) }
             _selection.value = ShelfMultiSelect.exit()
-            _ui.update {
-                it.copy(
-                    message = if (folderId == null) "已移到根书架" else "已移入文件夹"
-                )
+            val msg = if (targetFolder == null) {
+                "已将 ${books.size} 本书移回根书架"
+            } else {
+                "已将 ${books.size} 本书移入「${targetFolder.name}」"
             }
+            _ui.update { it.copy(message = msg) }
         }
     }
 
@@ -340,6 +475,20 @@ class BookshelfViewModel(
                 _ui.update { it.copy(message = "已更新封面") }
             }.onFailure { e ->
                 _ui.update { it.copy(message = e.message ?: "设置封面失败") }
+            }
+        }
+    }
+
+    fun resetCustomCover(book: Book) {
+        viewModelScope.launch {
+            runCatching {
+                bookImporter.resetCustomCover(book)
+            }.onSuccess { updated ->
+                book.coverPath?.let { CoverBitmapCache.evictPath(it) }
+                updated.coverPath?.let { CoverBitmapCache.evictPath(it) }
+                _ui.update { it.copy(message = "已恢复默认封面") }
+            }.onFailure { e ->
+                _ui.update { it.copy(message = e.message ?: "恢复默认封面失败") }
             }
         }
     }

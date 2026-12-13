@@ -16,8 +16,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.vibecoding.reader.domain.bookshelf.ShelfDragSelect
@@ -36,10 +38,6 @@ internal class ShelfDragSessionState {
 @Composable
 internal fun rememberShelfDragSessionState(): ShelfDragSessionState = remember { ShelfDragSessionState() }
 
-/**
- * 边缘自动滚动：指针靠近网格顶部或底部时滚动列表，
- * 并用滚动后仍落在同一视口坐标下的格子扩展/收缩拖选范围。
- */
 @Composable
 internal fun ShelfDragAutoScroll(
     session: ShelfDragSessionState,
@@ -118,10 +116,6 @@ internal fun visibleCellBounds(state: LazyGridState): List<ShelfDragSelect.CellB
     }
 }
 
-/**
- * 网格级手势：短按点选/打开；长按进入多选并在不抬手时继续拖选滑过的卡片。
- * 长按之前若已超过触控阈值，把事件留给列表滚动，不打断正常滑动。
- */
 @Composable
 internal fun Modifier.shelfGridSelectGestures(
     enabled: Boolean,
@@ -137,6 +131,7 @@ internal fun Modifier.shelfGridSelectGestures(
     onDragActive: (Boolean) -> Unit
 ): Modifier {
     if (!enabled) return this
+    val haptic = LocalHapticFeedback.current
     val latestCards = rememberUpdatedState(cards)
     val latestSelected = rememberUpdatedState(selectedIds)
     val latestSelectionActive = rememberUpdatedState(selectionActive)
@@ -148,7 +143,8 @@ internal fun Modifier.shelfGridSelectGestures(
     return this.pointerInput(gridState, session) {
         val longPressTimeout = viewConfiguration.longPressTimeoutMillis.toLong()
         awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
+            val down = awaitFirstDown(requireUnconsumed = true)
+            if (down.isConsumed || gridState.isScrollInProgress) return@awaitEachGesture
             var reachedSlop = false
             var liftedBeforeTimeout = false
             val timedOut = withTimeoutOrNull(longPressTimeout) {
@@ -160,10 +156,9 @@ internal fun Modifier.shelfGridSelectGestures(
                 }
             }
             if (timedOut != null) {
-                if (liftedBeforeTimeout) {
+                if (liftedBeforeTimeout && !gridState.isScrollInProgress) {
                     hitAt(gridState, down.position)?.let { latestOnTap.value(it) }
                 }
-                // 已超过触控阈值：不消费，交给列表滚动
                 return@awaitEachGesture
             }
             if (reachedSlop || liftedBeforeTimeout) return@awaitEachGesture
@@ -171,56 +166,14 @@ internal fun Modifier.shelfGridSelectGestures(
             val currentCards = latestCards.value
             if (start !in currentCards.indices) return@awaitEachGesture
             val card = currentCards[start]
-            val touchSlop = viewConfiguration.touchSlop
+
             if (!card.selectable && !latestSelectionActive.value) {
-                var started = false
-                fun startFromFolder() {
-                    if (started) return
-                    started = true
-                    val base = latestSelected.value
-                    session.anchorIndex = start
-                    session.currentIndex = start
-                    session.baseSelected = base
-                    session.pointer = down.position
-                    session.dragging = true
-                    latestOnActive.value(true)
-                    latestOnChange.value(base)
-                }
-                try {
-                    drag(down.id) { change ->
-                        if (!started) {
-                            if ((change.position - down.position).getDistance() <= touchSlop) {
-                                return@drag
-                            }
-                            startFromFolder()
-                        }
-                        change.consume()
-                        session.pointer = change.position
-                        val hit = hitAt(gridState, change.position) ?: return@drag
-                        if (hit != session.currentIndex) {
-                            session.currentIndex = hit
-                            latestOnChange.value(
-                                ShelfDragSelect.selectionAfterDrag(
-                                    session.baseSelected,
-                                    latestCards.value,
-                                    latestColumns.value,
-                                    session.anchorIndex,
-                                    hit
-                                )
-                            )
-                        }
-                    }
-                } finally {
-                    if (started) {
-                        session.dragging = false
-                        session.pointer = Offset.Unspecified
-                        latestOnActive.value(false)
-                    } else {
-                        latestOnLongPressTap.value(start)
-                    }
-                }
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                latestOnLongPressTap.value(start)
                 return@awaitEachGesture
             }
+
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             val base = if (card.selectable) latestSelected.value + card.id else latestSelected.value
             session.anchorIndex = start
             session.currentIndex = start

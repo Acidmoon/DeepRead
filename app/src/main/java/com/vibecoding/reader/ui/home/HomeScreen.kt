@@ -6,34 +6,37 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -47,34 +50,35 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibecoding.reader.di.AppContainer
+import com.vibecoding.reader.domain.bookshelf.ShelfDragSelect
 import com.vibecoding.reader.domain.bookshelf.ShelfMovePick
 import com.vibecoding.reader.domain.bookshelf.ShelfMoveTarget
-import com.vibecoding.reader.domain.bookshelf.BookCollection
-import com.vibecoding.reader.domain.bookshelf.ShelfDragSelect
 import com.vibecoding.reader.domain.model.Book
 import com.vibecoding.reader.domain.model.BookFolder
 import com.vibecoding.reader.domain.model.ShelfItem
-import com.vibecoding.reader.domain.reader.StatusOverlayVisibility
+import com.vibecoding.reader.ui.bookshelf.BookCoverActionSheet
+import com.vibecoding.reader.ui.bookshelf.BookshelfImportMimeTypes
 import com.vibecoding.reader.ui.bookshelf.BookshelfScreen
-import com.vibecoding.reader.ui.bookshelf.ShelfDragAutoScroll
-import com.vibecoding.reader.ui.bookshelf.rememberShelfDragSessionState
-import com.vibecoding.reader.ui.bookshelf.shelfGridColumnCount
-import com.vibecoding.reader.ui.bookshelf.shelfGridSelectGestures
+import com.vibecoding.reader.ui.bookshelf.BookshelfViewModel
 import com.vibecoding.reader.ui.bookshelf.DeleteBooksConfirmDialog
 import com.vibecoding.reader.ui.bookshelf.FolderNameDialog
+import com.vibecoding.reader.ui.bookshelf.MergeCollectionDialog
 import com.vibecoding.reader.ui.bookshelf.MoveConfirmDialog
 import com.vibecoding.reader.ui.bookshelf.ShelfActionBottomBar
+import com.vibecoding.reader.ui.bookshelf.ShelfBookCard
+import com.vibecoding.reader.ui.bookshelf.ShelfDragAutoScroll
 import com.vibecoding.reader.ui.bookshelf.ShelfMovePickBottomBar
 import com.vibecoding.reader.ui.bookshelf.ShelfMovePickViewModel
 import com.vibecoding.reader.ui.bookshelf.ShelfSelectionTopBar
+import com.vibecoding.reader.ui.bookshelf.rememberShelfDragSessionState
 import com.vibecoding.reader.ui.bookshelf.shelfGridCells
-import com.vibecoding.reader.ui.bookshelf.BookshelfViewModel
-import com.vibecoding.reader.ui.bookshelf.ShelfBookCard
-import com.vibecoding.reader.ui.common.AppBottomStatusBar
+import com.vibecoding.reader.ui.bookshelf.shelfGridColumnCount
+import com.vibecoding.reader.ui.bookshelf.shelfGridSelectGestures
 import com.vibecoding.reader.ui.update.UpdateHost
 import kotlinx.coroutines.launch
 
@@ -92,7 +96,6 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
-    // ViewModels 提到 Pager 外，避免左右滑时重复创建
     val recentVm: RecentViewModel = viewModel(
         factory = RecentViewModel.Factory(container.bookRepository)
     )
@@ -107,6 +110,7 @@ fun HomeScreen(
         )
     )
     val recent by recentVm.recentBooks.collectAsStateWithLifecycle()
+    val recentLoaded by recentVm.isLoaded.collectAsStateWithLifecycle()
     val shelfUi by shelfVm.ui.collectAsStateWithLifecycle()
     val shelfItems by shelfVm.shelfItems.collectAsStateWithLifecycle()
     val recentSelection by recentVm.selection.collectAsStateWithLifecycle()
@@ -133,9 +137,16 @@ fun HomeScreen(
 
     var pendingDeleteBooks by remember { mutableStateOf<List<Book>?>(null) }
     var renameBook by remember { mutableStateOf<Book?>(null) }
+    var coverSheetBook by remember { mutableStateOf<Book?>(null) }
     var pickingCoverFor by remember { mutableStateOf<Book?>(null) }
     var pendingMergeBooks by remember { mutableStateOf<List<Book>?>(null) }
     var pendingSplitBook by remember { mutableStateOf<Book?>(null) }
+    var showCreateFolderForMove by remember { mutableStateOf(false) }
+
+    fun exitAllSelection() {
+        recentVm.exitMultiSelect()
+        shelfVm.exitMultiSelect()
+    }
 
     val coverPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -144,11 +155,26 @@ fun HomeScreen(
         pickingCoverFor = null
         if (uri != null && book != null) {
             shelfVm.setBookCover(book, uri)
+            exitAllSelection()
+        }
+    }
+
+    val homeImportPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            shelfVm.import(uris)
+            scope.launch { pagerState.animateScrollToPage(1) }
         }
     }
 
     fun exitSelection() {
         if (onRecentTab) recentVm.exitMultiSelect() else shelfVm.exitMultiSelect()
+    }
+
+    fun toggleSelectAll() {
+        if (onRecentTab) recentVm.toggleSelectAllVisible()
+        else shelfVm.toggleSelectAllVisible()
     }
 
     fun handleBack() {
@@ -174,7 +200,7 @@ fun HomeScreen(
 
     LaunchedEffect(pickingMove) {
         if (pickingMove && pagerState.currentPage != 1) {
-            pagerState.scrollToPage(1)
+            pagerState.animateScrollToPage(1)
         }
     }
 
@@ -185,11 +211,25 @@ fun HomeScreen(
         }
     }
 
+    val versionLabel = "版本 v${container.updateController.currentVersionName.removePrefix("v")}"
+
     Scaffold(
         topBar = {
             if (pickingMove) {
                 TopAppBar(
-                    title = { Text("选择目标文件夹", fontWeight = FontWeight.SemiBold) },
+                    title = {
+                        Column {
+                            Text(
+                                "移动 ${movePick.books.size} 本书",
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                "点选目标文件夹",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
                     navigationIcon = {
                         IconButton(onClick = { movePickViewModel.exit() }) {
                             Icon(Icons.Filled.Close, contentDescription = "取消移动")
@@ -201,52 +241,114 @@ fun HomeScreen(
                     state = selection,
                     visibleBookIds = visibleBooks.map { it.id },
                     onExit = { exitSelection() },
-                    onToggleSelectAll = {
-                        if (onRecentTab) recentVm.toggleSelectAllVisible()
-                        else shelfVm.toggleSelectAllVisible()
-                    }
+                    onToggleSelectAll = { toggleSelectAll() }
                 )
             } else {
-                Column(Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PrimaryTabRow(
-                            selectedTabIndex = pagerState.currentPage,
-                            modifier = Modifier.weight(1f)
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = tabs[pagerState.currentPage],
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    actions = {
+                        TextButton(
+                            onClick = {
+                                if (onRecentTab) recentVm.applySelection(emptySet())
+                                else shelfVm.applySelection(emptySet())
+                            },
+                            enabled = visibleBooks.isNotEmpty()
                         ) {
-                            tabs.forEachIndexed { index, title ->
-                                Tab(
-                                    selected = pagerState.currentPage == index,
-                                    onClick = {
-                                        scope.launch { pagerState.animateScrollToPage(index) }
-                                    },
-                                    text = {
-                                        Text(
-                                            text = title,
-                                            fontWeight = if (pagerState.currentPage == index) {
-                                                FontWeight.SemiBold
-                                            } else {
-                                                FontWeight.Normal
-                                            }
-                                        )
-                                    }
-                                )
-                            }
+                            Text("整理")
                         }
                         Box {
                             IconButton(onClick = { moreMenu = true }) {
                                 Icon(Icons.Filled.MoreVert, contentDescription = "更多")
                             }
-                            DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
+                            DropdownMenu(
+                                expanded = moreMenu,
+                                onDismissRequest = { moreMenu = false }
+                            ) {
                                 DropdownMenuItem(
-                                    text = { Text("检查更新") },
-                                    onClick = {
-                                        moreMenu = false
-                                        container.updateController.checkManually()
-                                    }
+                                    text = {
+                                        Text(
+                                            text = versionLabel,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    },
+                                    enabled = false,
+                                    onClick = {}
                                 )
+                                HorizontalDivider()
+                                if (container.updateController.enabled) {
+                                    DropdownMenuItem(
+                                        text = { Text("检查更新") },
+                                        onClick = {
+                                            moreMenu = false
+                                            container.updateController.checkManually()
+                                        }
+                                    )
+                                } else {
+                                    DropdownMenuItem(
+                                        text = { Text("检查更新（仅正式版）") },
+                                        enabled = false,
+                                        onClick = {}
+                                    )
+                                }
                             }
                         }
                     }
+                )
+            }
+        },
+        bottomBar = {
+            if (pickingMove) {
+                ShelfMovePickBottomBar(
+                    canOfferRoot = ShelfMovePick.canOfferRoot(movePick.books),
+                    onPickRoot = { proposeMove(ShelfMoveTarget(null, ShelfMovePick.ROOT_LABEL)) },
+                    onCancel = { movePickViewModel.exit() },
+                    selectedCount = movePick.books.size,
+                    onCreateFolder = { showCreateFolderForMove = true }
+                )
+            } else if (selecting) {
+                ShelfActionBottomBar(
+                    state = selection,
+                    selectedBooks = selectedBooks,
+                    onRename = {
+                        selectedBooks.singleOrNull()?.let { renameBook = it }
+                    },
+                    onSetCover = {
+                        selectedBooks.singleOrNull()?.let { coverSheetBook = it }
+                    },
+                    onDelete = { pendingDeleteBooks = selectedBooks },
+                    onMove = { startMovePick(selectedBooks) },
+                    onMerge = { pendingMergeBooks = selectedBooks },
+                    onSplit = { pendingSplitBook = selectedBooks.singleOrNull() },
+                    onDisabledAction = { message ->
+                        scope.launch { snackbar.showSnackbar(message) }
+                    },
+                    visibleBookIds = visibleBooks.map { it.id },
+                    onToggleSelectAll = { toggleSelectAll() },
+                    onExit = { exitSelection() }
+                )
+            } else {
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = pagerState.currentPage == 0,
+                        onClick = {
+                            scope.launch { pagerState.animateScrollToPage(0) }
+                        },
+                        icon = { Icon(Icons.Filled.History, contentDescription = null) },
+                        label = { Text("最近阅读") }
+                    )
+                    NavigationBarItem(
+                        selected = pagerState.currentPage == 1,
+                        onClick = {
+                            scope.launch { pagerState.animateScrollToPage(1) }
+                        },
+                        icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null) },
+                        label = { Text("我的书架") }
+                    )
                 }
             }
         },
@@ -256,11 +358,11 @@ fun HomeScreen(
             controller = container.updateController,
             autoCheckOnEnter = true
         )
-        // 内容全屏；底部状态叠在内容之上（不占 Scaffold bottomBar 条）
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .consumeWindowInsets(padding)
         ) {
             HorizontalPager(
                 state = pagerState,
@@ -271,12 +373,14 @@ fun HomeScreen(
                 when (page) {
                     0 -> RecentReadingContent(
                         books = recent,
+                        hasLoaded = recentLoaded,
                         selectionActive = recentSelection.active,
                         selectedIds = recentSelection.selectedIds,
                         onOpenBook = onOpenBook,
                         onToggleSelect = recentVm::toggleSelection,
                         onApplySelection = recentVm::applySelection,
                         onDragSelectActive = { dragSelectActive = it },
+                        onImportBook = { homeImportPicker.launch(BookshelfImportMimeTypes) },
                         onGoShelf = {
                             scope.launch { pagerState.animateScrollToPage(1) }
                         }
@@ -288,50 +392,12 @@ fun HomeScreen(
                         rootFolders = rootFolders,
                         embeddedInHome = true,
                         movePickViewModel = movePickViewModel,
-                        onDragSelectActive = { dragSelectActive = it }
+                        onDragSelectActive = { dragSelectActive = it },
+                        onShowMessage = { msg ->
+                            scope.launch { snackbar.showSnackbar(msg) }
+                        }
                     )
                 }
-            }
-            if (pickingMove) {
-                ShelfMovePickBottomBar(
-                    canOfferRoot = ShelfMovePick.canOfferRoot(movePick.books),
-                    onPickRoot = { proposeMove(ShelfMoveTarget(null, ShelfMovePick.ROOT_LABEL)) },
-                    onCancel = { movePickViewModel.exit() },
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                )
-            } else if (selecting) {
-                ShelfActionBottomBar(
-                    state = selection,
-                    selectedBooks = selectedBooks,
-                    onRename = {
-                        selectedBooks.singleOrNull()?.let { renameBook = it }
-                    },
-                    onSetCover = {
-                        selectedBooks.singleOrNull()?.let { book ->
-                            pickingCoverFor = book
-                            coverPicker.launch(arrayOf("image/*"))
-                        }
-                    },
-                    onDelete = { pendingDeleteBooks = selectedBooks },
-                    onMove = { startMovePick(selectedBooks) },
-                    onMerge = { pendingMergeBooks = selectedBooks },
-                    onSplit = { pendingSplitBook = selectedBooks.singleOrNull() },
-                    onDisabledAction = { message ->
-                        scope.launch { snackbar.showSnackbar(message) }
-                    },
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                )
-            } else if (StatusOverlayVisibility.visibleOnShelfHome(
-                    importing = shelfUi.isImporting,
-                    multiSelecting = selecting,
-                    pickingMoveTarget = pickingMove
-                )
-            ) {
-                AppBottomStatusBar(
-                    progressPercent = null,
-                    onBackground = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                )
             }
         }
     }
@@ -342,19 +408,19 @@ fun HomeScreen(
             onDismiss = { pendingDeleteBooks = null },
             onConfirm = {
                 shelfVm.deleteBooks(books)
-                if (onRecentTab) recentVm.exitMultiSelect()
+                exitAllSelection()
                 pendingDeleteBooks = null
             }
         )
     }
 
     pendingMergeBooks?.let { books ->
-        FolderNameDialog(
-            title = "合并为合集",
-            initial = BookCollection.defaultTitle(books),
+        MergeCollectionDialog(
+            books = books,
             onDismiss = { pendingMergeBooks = null },
-            onConfirm = {
-                shelfVm.mergeBooks(books, it)
+            onConfirm = { title ->
+                shelfVm.mergeBooks(books, title)
+                exitAllSelection()
                 pendingMergeBooks = null
             }
         )
@@ -366,6 +432,7 @@ fun HomeScreen(
             onDismiss = { pendingSplitBook = null },
             onConfirm = {
                 shelfVm.splitCollection(book)
+                exitAllSelection()
                 pendingSplitBook = null
             }
         )
@@ -376,9 +443,39 @@ fun HomeScreen(
             title = "重命名书籍",
             initial = book.title,
             onDismiss = { renameBook = null },
-            onConfirm = {
-                shelfVm.renameBook(book, it)
+            onConfirm = { title ->
+                shelfVm.renameBook(book, title)
+                exitAllSelection()
                 renameBook = null
+            }
+        )
+    }
+
+    coverSheetBook?.let { book ->
+        BookCoverActionSheet(
+            book = book,
+            onDismiss = { coverSheetBook = null },
+            onPickFromGallery = {
+                pickingCoverFor = book
+                coverSheetBook = null
+                coverPicker.launch(arrayOf("image/*"))
+            },
+            onResetDefault = {
+                shelfVm.resetCustomCover(book)
+                exitAllSelection()
+                coverSheetBook = null
+            }
+        )
+    }
+
+    if (showCreateFolderForMove) {
+        FolderNameDialog(
+            title = "新建文件夹",
+            initial = "",
+            onDismiss = { showCreateFolderForMove = false },
+            onConfirm = { name ->
+                shelfVm.createFolder(name)
+                showCreateFolderForMove = false
             }
         )
     }
@@ -392,7 +489,7 @@ fun HomeScreen(
                 val books = movePick.books
                 if (target != null && books.isNotEmpty()) {
                     shelfVm.moveBooks(books, target.folderId)
-                    recentVm.exitMultiSelect()
+                    exitAllSelection()
                 }
                 movePickViewModel.exit()
             }
@@ -403,14 +500,20 @@ fun HomeScreen(
 @Composable
 private fun RecentReadingContent(
     books: List<Book>,
+    hasLoaded: Boolean,
     selectionActive: Boolean,
     selectedIds: Set<String>,
     onOpenBook: (String) -> Unit,
     onToggleSelect: (String) -> Unit,
     onApplySelection: (Set<String>) -> Unit,
     onDragSelectActive: (Boolean) -> Unit,
+    onImportBook: () -> Unit,
     onGoShelf: () -> Unit
 ) {
+    if (!hasLoaded && books.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize())
+        return
+    }
     if (books.isEmpty()) {
         Column(
             modifier = Modifier
@@ -423,18 +526,25 @@ private fun RecentReadingContent(
                 Icons.AutoMirrored.Filled.MenuBook,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.height(64.dp)
+                modifier = Modifier.size(64.dp)
             )
             Spacer(Modifier.height(16.dp))
             Text("还没有最近阅读", style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(8.dp))
             Text(
-                "打开任意书籍后，会出现在这里（最多 6 本）",
+                "打开任意电子书后，会自动出现在这里",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(20.dp))
-            TextButton(onClick = onGoShelf) { Text("去我的书架") }
+            Spacer(Modifier.height(24.dp))
+            Button(onClick = onImportBook) {
+                Text("导入电子书")
+            }
+            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = onGoShelf) {
+                Text("去我的书架")
+            }
         }
     } else {
         val gridState = rememberLazyGridState()
@@ -448,7 +558,7 @@ private fun RecentReadingContent(
             gridState = gridState,
             columnCount = columnCount,
             cards = dragCards,
-            bottomInset = if (selectionActive) 96.dp else 0.dp,
+            bottomInset = 0.dp,
             onSelectionChange = onApplySelection
         )
         LazyVerticalGrid(
@@ -457,8 +567,8 @@ private fun RecentReadingContent(
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = 16.dp,
-                bottom = if (selectionActive) 96.dp else 40.dp
+                top = 12.dp,
+                bottom = 24.dp
             ),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
