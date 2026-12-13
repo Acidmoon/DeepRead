@@ -11,9 +11,11 @@
 ## 客户端行为
 
 - 仅 release 构建启用自动检查：进入首页时，若距上次自动检查已超过 24 小时（含首次），在后台非阻塞查询一次。
-- 首页右上角菜单提供「检查更新」。debug 构建会提示该功能仅正式版可用，不会请求 GitHub。
-- 查询 `GET https://api.github.com/repos/Acidmoon/DeepRead/releases/latest`（公开接口，[官方文档](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)）：只接受已发布、非 draft、非 prerelease 的最新正式版。不向 APK 写入 GitHub 令牌。
-- 未认证 API 的主限额为每 IP 每小时 60 次（[官方说明](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)）。404（尚无正式 Release）和 403/429 限流：自动检查保持安静，手动检查给出说明。离线或网络失败同样不打断阅读。
+- 首页右上角菜单提供「检查更新」。debug 构建会提示该功能仅正式版可用，不会请求网络。
+- **双源更新发现（CDN 优先 + GitHub Releases 自动兜底）**：
+  - **主通道（国内 CDN 直连）**：优先请求 `https://fitness.acidmoon.online/deepread/update.json` 并从 `https://fitness.acidmoon.online/deepread/releases/<apkAssetName>` 高速下载；仅接受 HTTPS 与严格白名单前缀，禁止 HTTP 或越界路径。
+  - **兜底通道（GitHub Releases）**：当 CDN 不可达、尚未同步或下载遇到网络/超时故障时，自动无感降级到 `GET https://api.github.com/repos/Acidmoon/DeepRead/releases/latest` 与 GitHub Release 资产下载，保持高可用容错。不向 APK 写入任何访问令牌。
+- 未认证 GitHub API 的主限额为每 IP 每小时 60 次（[官方说明](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)）；走主 CDN 通道时无此限额。404（尚无正式 Release）和 403/429 限流：自动检查保持安静，手动检查给出说明。离线或网络失败同样不打断阅读。
 - 版本比较只用清单里的 **versionCode**，不用 tag 字符串。
 - 发现更新后先展示说明，由用户确认再下载。下载支持进度、取消、超时和空间检查。随后校验 sha256、体积、包名、签名和 versionCode，再调用系统安装。**不会静默安装**。若尚未授权「安装未知应用」，会跳转系统设置，返回后可继续安装。
 - 设备需要能访问 `api.github.com` 与 `github.com` / `release-assets.githubusercontent.com` 等 GitHub 资产域名，否则检查或下载会失败。
@@ -69,6 +71,21 @@ python3 tools/update/generate_update_manifest.py \
 - `RELEASE_KEYSTORE_PASSWORD`
 - `RELEASE_KEY_ALIAS`
 - `RELEASE_KEY_PASSWORD`
+
+如需同步推送到腾讯云 COS CDN（`https://fitness.acidmoon.online/deepread/`），另配置以下仓库 Secrets（与 `fitness-ai-android` 复用同一套桶与密钥即可）：
+
+- `COS_SECRET_ID`
+- `COS_SECRET_KEY`
+- `COS_BUCKET`
+- `COS_REGION`
+
+同步方式二选一：
+1. **GitHub Actions**：发布正式 Release 后运行 `.github/workflows/sync-release-cdn.yml`（填 `v0.2.10` 或 `latest`）；或在运行 `.github/workflows/draft-release.yml` 时勾选 `sync_cdn`。
+2. **本地同步脚本**：复制 `cos.local.env.example` 为 `cos.local.env`（已 gitignore），运行：
+   ```bash
+   python3 tools/update/publish_cos.py --from-github-release v0.2.10
+   ```
+   脚本会先上传 `deepread/releases/DeepRead-<versionName>.apk`（`immutable`，防同名异哈希覆盖）并公网回源核对体积与 SHA-256，确认无误后再上传 CDN 专用 `deepread/update.json`（保留 GitHub Release 上的 `update.json` 不写 CDN `apkUrl`，以兼容旧版客户端升级）。
 
 也可以继续使用本地 `key.properties` + 密钥库手动构建，再把产物上传为 Release 资产。发布前请把 draft 改为正式发布；draft / prerelease 不会被 `/releases/latest` 选中，因此安装在用户设备上的应用不会吃到未发布包。
 

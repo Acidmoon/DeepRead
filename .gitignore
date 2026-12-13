@@ -18,8 +18,9 @@ gen/
 out/
 .kotlin/
 
-# Release signing (optional, never commit secrets)
+# Release signing & COS CDN credentials (optional, never commit secrets)
 key.properties
+cos.local.env
 *.jks
 *.keystore
 

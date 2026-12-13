@@ -1,0 +1,35 @@
+name: Sync published release to CDN
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要同步到 CDN 的已发布 Release 标签，例如 v0.2.10 或 latest"
+        required: true
+        default: "latest"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Sync published GitHub Release to Tencent COS CDN
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COS_SECRET_ID: ${{ secrets.COS_SECRET_ID }}
+          COS_SECRET_KEY: ${{ secrets.COS_SECRET_KEY }}
+          COS_BUCKET: ${{ secrets.COS_BUCKET }}
+          COS_REGION: ${{ secrets.COS_REGION }}
+          COS_PUBLIC_BASE_URL: ${{ vars.COS_PUBLIC_BASE_URL || 'https://fitness.acidmoon.online' }}
+        run: |
+          set -euo pipefail
+          python3 tools/update/publish_cos.py \
+            --from-github-release "${{ inputs.tag }}" \
+            --github-repo "${{ github.repository }}" \
+            --prefix deepread
