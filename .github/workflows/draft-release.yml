@@ -1,12 +1,15 @@
 name: Draft signed release assets
 
-# 仅手动触发，不会在 push / PR 时运行。缺少正式签名时必须失败，
-# 绝不把 debug 签名的 APK 当作更新资产上传。
+# 支持手动 workflow_dispatch（创建 draft）与推送 v* 标签自动发布正式 Release。
+# 缺少正式签名时必须失败，绝不把 debug 签名的 APK 当作更新资产上传。
 on:
+  push:
+    tags:
+      - "v*"
   workflow_dispatch:
     inputs:
       tag:
-        description: "将要创建的 draft tag，例如 v0.2.4。请先在仓库中递增 versionCode。"
+        description: "将要创建的 draft tag，例如 v0.2.10。请先在仓库中递增 versionCode。"
         required: true
         type: string
       notes:
@@ -28,6 +31,34 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release metadata
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="$RUNNER_TEMP/release-notes.txt"
+          if [ "$EVENT_NAME" = "push" ]; then
+            TAG="$REF_NAME"
+            IS_DRAFT="false"
+            git for-each-ref --format='%(contents)' "refs/tags/$TAG" > "$NOTES_FILE"
+            if [ ! -s "$NOTES_FILE" ] || [ -z "$(tr -d '[:space:]' < "$NOTES_FILE")" ]; then
+              git log -1 --pretty=%s > "$NOTES_FILE"
+            fi
+          else
+            TAG="$INPUT_TAG"
+            IS_DRAFT="true"
+            printf '%s\n' "$INPUT_NOTES" > "$NOTES_FILE"
+          fi
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+          echo "RELEASE_IS_DRAFT=$IS_DRAFT" >> "$GITHUB_ENV"
+          echo "RELEASE_NOTES_FILE=$NOTES_FILE" >> "$GITHUB_ENV"
+          echo "Resolved release tag=$TAG draft=$IS_DRAFT"
 
       - name: Require official signing secrets
         env:
@@ -99,30 +130,53 @@ jobs:
             exit 1
           fi
           "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/badging.txt"
-          VERSION_NAME="$(sed -n "s/.*versionName='\\([^']*\\)'.*/\\1/p" "$RUNNER_TEMP/badging.txt" | head -n 1)"
+          VERSION_NAME="$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" "$RUNNER_TEMP/badging.txt" | head -n 1)"
+          if [ "$RELEASE_IS_DRAFT" = "false" ] && [ "$RELEASE_TAG" != "v$VERSION_NAME" ]; then
+            echo "标签 $RELEASE_TAG 与 APK versionName ($VERSION_NAME) 不一致，拒绝发布。"
+            exit 1
+          fi
           APK_NAMED="DeepRead-${VERSION_NAME}.apk"
           cp "$APK" "$APK_NAMED"
           STAMP="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+          NOTE_ARGS=()
+          while IFS= read -r line; do
+            cleaned="$(printf '%s' "$line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+            if [ -n "$cleaned" ]; then
+              NOTE_ARGS+=(--note "$cleaned")
+            fi
+          done < "$RELEASE_NOTES_FILE"
+          if [ "${#NOTE_ARGS[@]}" -eq 0 ]; then
+            NOTE_ARGS+=(--note "正式版更新")
+          fi
           python3 tools/update/generate_update_manifest.py \
             --apk "$APK_NAMED" \
             --from-aapt-badging "$RUNNER_TEMP/badging.txt" \
-            --note "${{ inputs.notes }}" \
+            "${NOTE_ARGS[@]}" \
             --published-at "$STAMP" \
             --out update.json
           echo "APK_NAMED=$APK_NAMED" >> "$GITHUB_ENV"
 
-      - name: Create draft GitHub Release
+      - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create "${{ inputs.tag }}" "$APK_NAMED" update.json \
-            --draft \
-            --title "${{ inputs.tag }}" \
-            --notes "${{ inputs.notes }}"
+          if [ "$RELEASE_IS_DRAFT" = "true" ]; then
+            gh release create "$RELEASE_TAG" "$APK_NAMED" update.json \
+              --draft \
+              --title "$RELEASE_TAG" \
+              --notes-file "$RELEASE_NOTES_FILE"
+          elif gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$APK_NAMED" update.json --clobber
+            gh release edit "$RELEASE_TAG" --title "$RELEASE_TAG" --notes-file "$RELEASE_NOTES_FILE" --draft=false
+          else
+            gh release create "$RELEASE_TAG" "$APK_NAMED" update.json \
+              --title "$RELEASE_TAG" \
+              --notes-file "$RELEASE_NOTES_FILE"
+          fi
 
       - name: Sync signed release to Tencent COS CDN
-        if: ${{ inputs.sync_cdn }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.sync_cdn }}
         env:
           COS_SECRET_ID: ${{ secrets.COS_SECRET_ID }}
           COS_SECRET_KEY: ${{ secrets.COS_SECRET_KEY }}
