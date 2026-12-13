@@ -87,5 +87,8 @@ class StatusOverlayTitleTest {
         assertEquals("第一章 · 37%", StatusOverlayTitle.buildLeftLabel(0.37f, "第一章"))
         assertEquals("序", StatusOverlayTitle.buildLeftLabel(null, "序"))
         assertEquals("进度 0%", StatusOverlayTitle.buildLeftLabel(0f, "  "))
+        assertEquals("进度 37%", StatusOverlayTitle.buildLeftLabel(0.374f, null))
+        assertEquals("进度 38%", StatusOverlayTitle.buildLeftLabel(0.375f, null))
+        assertEquals("进度 100%", StatusOverlayTitle.buildLeftLabel(0.996f, null))
     }
 }

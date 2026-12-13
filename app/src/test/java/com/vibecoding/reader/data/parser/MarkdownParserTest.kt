@@ -73,4 +73,20 @@ class MarkdownParserTest {
         assertEquals("示意", image.alt)
         dir.deleteRecursively()
     }
+
+    @Test
+    fun preservesOrderedListNumberingInBlocks() {
+        val blocks = com.vibecoding.reader.ui.reader.text.MarkdownBlocks.parse(
+            """
+            1. 第一步
+            2. 第二步
+            - 无序项
+            """.trimIndent()
+        )
+        val bullets = blocks.filterIsInstance<com.vibecoding.reader.domain.model.EbookBlock.Bullet>()
+        assertEquals(3, bullets.size)
+        assertEquals("1. 第一步", bullets[0].text)
+        assertEquals("2. 第二步", bullets[1].text)
+        assertEquals("无序项", bullets[2].text)
+    }
 }

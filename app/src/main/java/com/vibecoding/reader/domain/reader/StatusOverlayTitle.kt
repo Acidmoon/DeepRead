@@ -3,6 +3,7 @@ package com.vibecoding.reader.domain.reader
 import com.vibecoding.reader.domain.model.ReaderPosition
 import com.vibecoding.reader.domain.model.TocEntry
 import com.vibecoding.reader.domain.model.TocKind
+import kotlin.math.roundToInt
 
 /**
  * 底部状态浮层左侧标题解析（纯函数，便于单测）。
@@ -67,7 +68,7 @@ object StatusOverlayTitle {
     fun buildLeftLabel(progressPercent: Float?, chapterTitle: String?): String {
         val title = chapterTitle?.trim()?.takeIf { it.isNotEmpty() }
         val progress = progressPercent?.let {
-            "${(it.coerceIn(0f, 1f) * 100).toInt()}%"
+            "${(it.coerceIn(0f, 1f) * 100f).roundToInt()}%"
         }
         return when {
             title != null && progress != null -> "$title · $progress"

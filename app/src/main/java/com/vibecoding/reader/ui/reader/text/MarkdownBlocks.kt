@@ -10,7 +10,7 @@ import java.io.File
 object MarkdownBlocks {
     private val atx = Regex("""^(#{1,6})\s+(.+?)\s*#*\s*$""")
     private val bullet = Regex("""^\s*[-*+]\s+(.+)$""")
-    private val ordered = Regex("""^\s*\d+\.\s+(.+)$""")
+    private val ordered = Regex("""^\s*(\d+\.)\s+(.+)$""")
     private val quote = Regex("""^>\s?(.*)$""")
     private val fence = Regex("""^```""")
     private val hr = Regex("""^(-{3,}|\*{3,}|_{3,})$""")
@@ -111,9 +111,11 @@ object MarkdownBlocks {
             val o = ordered.matchEntire(line)
             if (o != null) {
                 flushPara()
-                val t = stripInlineKeepImagesAsText(o.groupValues[1])
-                blocks += EbookBlock.Bullet(charOffset, t)
-                charOffset += t.length + 1
+                val marker = o.groupValues[1]
+                val body = stripInlineKeepImagesAsText(o.groupValues[2])
+                val textWithNumber = "$marker $body"
+                blocks += EbookBlock.Bullet(charOffset, textWithNumber)
+                charOffset += textWithNumber.length + 1
                 continue
             }
             val q = quote.matchEntire(trimmed)

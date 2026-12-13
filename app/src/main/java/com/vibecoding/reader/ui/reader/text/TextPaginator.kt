@@ -4,9 +4,11 @@ import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import com.vibecoding.reader.domain.reader.TextSource
 import com.vibecoding.reader.domain.reader.WindowedText
 import com.vibecoding.reader.domain.model.ReaderPosition
 import com.vibecoding.reader.domain.model.TocEntry
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -72,7 +74,8 @@ object TextPaginator {
     fun buildChapters(
         textLength: Int,
         toc: List<TocEntry>,
-        maxChapterChars: Int = 80_000
+        maxChapterChars: Int = 80_000,
+        source: TextSource? = null
     ): List<ChapterRange> {
         if (textLength <= 0) {
             return listOf(ChapterRange(0, "正文", 0, 0))
@@ -91,7 +94,6 @@ object TextPaginator {
         if (starts.isEmpty() || starts.first().first > 0) {
             starts.add(0, 0 to "正文")
         }
-        // 去重排序后的起点
         val unique = starts.distinctBy { it.first }.sortedBy { it.first }
 
         val raw = mutableListOf<ChapterRange>()
@@ -106,7 +108,6 @@ object TextPaginator {
             raw += ChapterRange(0, "正文", 0, textLength)
         }
 
-        // 超长章切块，避免单章仍过大
         val result = mutableListOf<ChapterRange>()
         for (ch in raw) {
             if (ch.end - ch.start <= maxChapterChars) {
@@ -115,7 +116,12 @@ object TextPaginator {
                 var s = ch.start
                 var part = 1
                 while (s < ch.end) {
-                    val e = min(ch.end, s + maxChapterChars)
+                    val targetEnd = min(ch.end, s + maxChapterChars)
+                    val e = if (targetEnd < ch.end && source != null) {
+                        alignSplitToNewline(source, s, targetEnd, ch.end)
+                    } else {
+                        targetEnd
+                    }
                     result += ChapterRange(
                         index = result.size,
                         title = if (part == 1) ch.title else "${ch.title} ($part)",
@@ -128,6 +134,50 @@ object TextPaginator {
             }
         }
         return result
+    }
+
+    private fun alignSplitToNewline(
+        source: TextSource,
+        minExclusive: Int,
+        targetEnd: Int,
+        maxInclusive: Int,
+        radius: Int = 500
+    ): Int {
+        val searchStart = max(minExclusive + 1, targetEnd - radius)
+        val searchEnd = min(maxInclusive, targetEnd + radius)
+        if (searchStart >= searchEnd) return targetEnd
+
+        val full = source.fullText
+        var bestPos = -1
+        var bestDist = Int.MAX_VALUE
+        if (full != null) {
+            val safeStart = searchStart.coerceIn(0, full.length)
+            val safeEnd = searchEnd.coerceIn(safeStart, full.length)
+            for (i in safeStart until safeEnd) {
+                if (full[i] == '\n') {
+                    val split = i + 1
+                    val dist = abs(split - targetEnd)
+                    if (split > minExclusive && split <= maxInclusive && dist < bestDist) {
+                        bestDist = dist
+                        bestPos = split
+                    }
+                }
+            }
+        } else {
+            val w = source.readRange(searchStart, searchEnd)
+            val text = w.text
+            for (i in text.indices) {
+                if (text[i] == '\n') {
+                    val split = w.startOffset + i + 1
+                    val dist = abs(split - targetEnd)
+                    if (split > minExclusive && split <= maxInclusive && dist < bestDist) {
+                        bestDist = dist
+                        bestPos = split
+                    }
+                }
+            }
+        }
+        return if (bestPos in (minExclusive + 1)..maxInclusive) bestPos else targetEnd
     }
 
     fun chapterIndexForOffset(chapters: List<ChapterRange>, offset: Int): Int {

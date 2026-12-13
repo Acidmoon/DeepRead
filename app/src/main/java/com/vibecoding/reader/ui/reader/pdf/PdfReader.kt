@@ -4,35 +4,61 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,17 +67,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
@@ -63,25 +95,26 @@ import com.vibecoding.reader.domain.model.PageTurnMode
 import com.vibecoding.reader.domain.model.ReaderPosition
 import com.vibecoding.reader.domain.model.ReadingSettings
 import com.vibecoding.reader.domain.reader.AutoPageTurn
-import com.vibecoding.reader.domain.reader.RenderSessionGate
 import com.vibecoding.reader.domain.reader.ReadingGestures
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import androidx.compose.runtime.collectAsState
+import com.vibecoding.reader.domain.reader.RenderSessionGate
 import com.vibecoding.reader.ui.common.ReadingLayout
 import com.vibecoding.reader.ui.common.contrastOn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 @Composable
 fun PdfReader(
@@ -92,15 +125,15 @@ fun PdfReader(
     onJumpConsumed: () -> Unit,
     onProgress: (position: String, progress: Float, pageIndex: Int, pageCount: Int) -> Unit,
     onToggleChrome: () -> Unit,
+    @Suppress("UNUSED_PARAMETER")
     onDoubleTap: () -> Unit = {},
     onPageCount: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
     bottomSafeInset: Dp = ReadingLayout.statusOverlayContentHeight,
     pauseAutoTurn: Boolean = false,
-    /** 本地记住的打开密码；非空时加密文档先尝试免输入解锁 */
     storedPassword: String? = null,
-    /** 用户输入密码解锁成功后回调（用于持久化） */
-    onPasswordVerified: (String) -> Unit = {}
+    onPasswordVerified: (String) -> Unit = {},
+    onStopAutoTurn: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -108,9 +141,10 @@ fun PdfReader(
     var pageCount by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     var ready by remember { mutableStateOf(false) }
-    // 加密 PDF：等待用户输入密码；passwordRejected 表示刚输入的密码不对
     var needsPassword by remember { mutableStateOf(false) }
+    var passwordProtected by remember { mutableStateOf(false) }
     var passwordRejected by remember { mutableStateOf(false) }
+    var isVerifying by remember { mutableStateOf(false) }
 
     DisposableEffect(filePath) {
         onDispose {
@@ -126,6 +160,8 @@ fun PdfReader(
         onPageCount(opened.pageCount)
         ready = true
         needsPassword = false
+        passwordProtected = false
+        isVerifying = false
     }
 
     LaunchedEffect(filePath) {
@@ -134,13 +170,14 @@ fun PdfReader(
         ready = false
         error = null
         needsPassword = false
+        passwordProtected = false
         passwordRejected = false
+        isVerifying = false
         if (previous != null) {
             withContext(Dispatchers.IO) { previous.close() }
         }
         if (!isActive) return@LaunchedEffect
         var result = withContext(Dispatchers.IO) { openPdfEngine(context, filePath, null) }
-        // 加密且有记住的密码：先静默尝试免输入解锁
         if (result == PdfOpenResult.NeedPassword && !storedPassword.isNullOrEmpty()) {
             result = withContext(Dispatchers.IO) {
                 openPdfEngine(context, filePath, storedPassword)
@@ -148,7 +185,10 @@ fun PdfReader(
         }
         when (result) {
             is PdfOpenResult.Success -> onEngineOpened(result.engine)
-            PdfOpenResult.NeedPassword -> needsPassword = true
+            PdfOpenResult.NeedPassword -> {
+                passwordProtected = true
+                needsPassword = true
+            }
             is PdfOpenResult.Failure -> {
                 error = result.message
                 ready = false
@@ -159,12 +199,16 @@ fun PdfReader(
     if (needsPassword && engine == null && error == null) {
         PdfPasswordDialog(
             showError = passwordRejected,
+            isVerifying = isVerifying,
             onConfirm = { password ->
+                if (isVerifying) return@PdfPasswordDialog
                 scope.launch {
+                    isVerifying = true
                     passwordRejected = false
                     val result = withContext(Dispatchers.IO) {
                         openPdfEngine(context, filePath, password)
                     }
+                    isVerifying = false
                     when (result) {
                         is PdfOpenResult.Success -> {
                             onEngineOpened(result.engine)
@@ -179,6 +223,7 @@ fun PdfReader(
                 }
             },
             onCancel = {
+                if (isVerifying) return@PdfPasswordDialog
                 needsPassword = false
                 error = "该 PDF 受密码保护，未输入密码"
             }
@@ -194,13 +239,54 @@ fun PdfReader(
         val pdfEngine = engine
         when {
             error != null -> {
-                Text(
-                    text = error ?: "无法打开 PDF",
-                    color = contrastOn(bg),
+                val fg = contrastOn(bg)
+                Box(
                     modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(horizontal = 32.dp)
-                )
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures(onTap = { onToggleChrome() })
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 32.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (passwordProtected) Icons.Rounded.Lock else Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = fg.copy(alpha = 0.85f),
+                            modifier = Modifier.size(48.dp)
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            text = error ?: "无法打开 PDF",
+                            color = fg,
+                            style = MaterialTheme.typography.bodyLarge,
+                            textAlign = TextAlign.Center
+                        )
+                        if (passwordProtected) {
+                            Spacer(Modifier.height(20.dp))
+                            Button(
+                                onClick = {
+                                    error = null
+                                    passwordRejected = false
+                                    needsPassword = true
+                                }
+                            ) {
+                                Text("输入密码")
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            text = "轻点空白处呼出顶栏返回",
+                            color = fg.copy(alpha = 0.6f),
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
             }
             !ready || pageCount <= 0 || pdfEngine == null -> {
                 if (!needsPassword) {
@@ -221,7 +307,7 @@ fun PdfReader(
                     onJumpConsumed = onJumpConsumed,
                     onProgress = onProgress,
                     onToggleChrome = onToggleChrome,
-                    onDoubleTap = onDoubleTap,
+                    onStopAutoTurn = onStopAutoTurn,
                     modifier = Modifier.fillMaxSize(),
                     bottomSafeInset = bottomSafeInset,
                     pauseAutoTurn = pauseAutoTurn
@@ -241,7 +327,7 @@ fun PdfReader(
                     onJumpConsumed = onJumpConsumed,
                     onProgress = onProgress,
                     onToggleChrome = onToggleChrome,
-                    onDoubleTap = onDoubleTap,
+                    onStopAutoTurn = onStopAutoTurn,
                     modifier = Modifier.fillMaxSize(),
                     bottomSafeInset = bottomSafeInset,
                     pauseAutoTurn = pauseAutoTurn
@@ -251,16 +337,18 @@ fun PdfReader(
     }
 }
 
-/** 加密 PDF 的密码输入对话框 */
 @Composable
 private fun PdfPasswordDialog(
     showError: Boolean,
+    isVerifying: Boolean,
     onConfirm: (String) -> Unit,
     onCancel: () -> Unit
 ) {
     var password by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
+
     AlertDialog(
-        onDismissRequest = onCancel,
+        onDismissRequest = { if (!isVerifying) onCancel() },
         title = { Text("需要密码") },
         text = {
             Column {
@@ -270,15 +358,46 @@ private fun PdfPasswordDialog(
                     value = password,
                     onValueChange = { password = it },
                     singleLine = true,
+                    enabled = !isVerifying,
                     isError = showError,
                     label = { Text("密码") },
-                    supportingText = if (showError) {
-                        { Text("密码不正确，请重试") }
-                    } else {
-                        null
+                    supportingText = {
+                        Text(
+                            if (showError) "密码不正确，请重试"
+                            else "解锁后将加密记住密码，下次打开自动解锁"
+                        )
                     },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    visualTransformation = if (passwordVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = { passwordVisible = !passwordVisible },
+                            enabled = !isVerifying
+                        ) {
+                            Icon(
+                                imageVector = if (passwordVisible) {
+                                    Icons.Filled.VisibilityOff
+                                } else {
+                                    Icons.Filled.Visibility
+                                },
+                                contentDescription = if (passwordVisible) "隐藏密码" else "显示密码"
+                            )
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (password.isNotEmpty() && !isVerifying) {
+                                onConfirm(password)
+                            }
+                        }
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -286,13 +405,29 @@ private fun PdfPasswordDialog(
         confirmButton = {
             TextButton(
                 onClick = { onConfirm(password) },
-                enabled = password.isNotEmpty()
+                enabled = password.isNotEmpty() && !isVerifying
             ) {
-                Text("打开")
+                if (isVerifying) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("正在打开")
+                    }
+                } else {
+                    Text("打开")
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel) { Text("取消") }
+            TextButton(
+                onClick = onCancel,
+                enabled = !isVerifying
+            ) {
+                Text("取消")
+            }
         }
     )
 }
@@ -303,11 +438,6 @@ private sealed interface PdfOpenResult {
     class Failure(val message: String) : PdfOpenResult
 }
 
-/**
- * 打开 PDF：
- * - 未给密码时优先用系统 PdfRenderer（硬件路径，快）
- * - 打不开（多为加密）则交给 PdfBox；密码错误抛 [InvalidPasswordException]
- */
 private fun openPdfEngine(context: Context, filePath: String, password: String?): PdfOpenResult {
     val file = File(filePath)
     if (password == null) {
@@ -318,7 +448,6 @@ private fun openPdfEngine(context: Context, filePath: String, password: String?)
     }
     PdfOutlineParser.ensureInitialized(context)
     return try {
-        // 大文件用磁盘暂存而非内存，防止扫描版大 PDF 撑爆 RAM
         val memory = MemoryUsageSetting.setupTempFileOnly()
         val doc = if (password == null) {
             PDDocument.load(file, memory)
@@ -333,7 +462,6 @@ private fun openPdfEngine(context: Context, filePath: String, password: String?)
     }
 }
 
-/** 统一渲染引擎抽象：系统 PdfRenderer 与 PdfBox 回退共用 */
 private interface PdfEngine {
     val pageCount: Int
     val aspectEpoch: StateFlow<Int>
@@ -343,6 +471,23 @@ private interface PdfEngine {
     suspend fun renderPageFillWidth(index: Int, targetW: Int): Bitmap?
     fun close()
 }
+
+private fun Modifier.edgeBackGestureExclusion(edgePx: Float, bandHeightPx: Float): Modifier = this
+    .systemGestureExclusion { coords ->
+        val h = coords.size.height.toFloat()
+        val bandH = min(h, bandHeightPx)
+        val bottom = (h * 0.92f).coerceIn(bandH, h)
+        val top = (bottom - bandH).coerceAtLeast(0f)
+        Rect(left = 0f, top = top, right = edgePx, bottom = bottom)
+    }
+    .systemGestureExclusion { coords ->
+        val w = coords.size.width.toFloat()
+        val h = coords.size.height.toFloat()
+        val bandH = min(h, bandHeightPx)
+        val bottom = (h * 0.92f).coerceIn(bandH, h)
+        val top = (bottom - bandH).coerceAtLeast(0f)
+        Rect(left = (w - edgePx).coerceAtLeast(0f), top = top, right = w, bottom = bottom)
+    }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -357,11 +502,12 @@ private fun PdfHorizontalReader(
     onJumpConsumed: () -> Unit,
     onProgress: (String, Float, Int, Int) -> Unit,
     onToggleChrome: () -> Unit,
-    onDoubleTap: () -> Unit = {},
+    onStopAutoTurn: () -> Unit,
     modifier: Modifier = Modifier,
     bottomSafeInset: Dp = ReadingLayout.statusOverlayContentHeight,
     pauseAutoTurn: Boolean = false
 ) {
+    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val initialPage = (ReaderPosition.parse(initialPosition) as? ReaderPosition.PageIndex)
         ?.page?.coerceIn(0, (pageCount - 1).coerceAtLeast(0)) ?: 0
@@ -371,9 +517,15 @@ private fun PdfHorizontalReader(
     )
 
     val allowSlide = ReadingGestures.allowsSlidePageTurn(settings.pdfPageTurnMode)
-    val autoActive = settings.autoPageTurnEnabled && !pauseAutoTurn && pageCount > 0
     val zoomState = remember { PdfZoomState() }
+    val autoActive =
+        settings.autoPageTurnEnabled && !pauseAutoTurn && !zoomState.isZoomed && pageCount > 0
     val aspectEpoch by rendererHolder.aspectEpoch.collectAsState()
+    val contentFg = contrastOn(background)
+
+    val edgePx = with(density) { 24.dp.toPx() }
+    val bandHeightPx = with(density) { 180.dp.toPx() }
+
     LaunchedEffect(pagerState.currentPage, pageCount, aspectEpoch) {
         val page = pagerState.currentPage
         val from = (page - 1).coerceAtLeast(0)
@@ -381,7 +533,6 @@ private fun PdfHorizontalReader(
         rendererHolder.ensureAspects(from..to)
     }
 
-    // 翻页后回到 1 倍，避免下一页沿用上一页的放大
     LaunchedEffect(pagerState.currentPage) {
         zoomState.reset()
     }
@@ -409,6 +560,13 @@ private fun PdfHorizontalReader(
             }
     }
 
+    fun goPrev() {
+        if (pagerState.currentPage <= 0) return
+        scope.launch {
+            pagerState.animateScrollToPage((pagerState.currentPage - 1).coerceAtLeast(0))
+        }
+    }
+
     fun goNext(): Boolean {
         if (pagerState.currentPage >= pageCount - 1) return false
         scope.launch {
@@ -423,54 +581,91 @@ private fun PdfHorizontalReader(
         if (!autoActive) return@LaunchedEffect
         while (isActive) {
             delay(AutoPageTurn.intervalMs(settings.autoPageIntervalSec))
-            if (!goNext()) break
+            if (!goNext()) {
+                onStopAutoTurn()
+                break
+            }
         }
     }
 
-    HorizontalPager(
-        state = pagerState,
-        // 放大后禁用翻页滑动（缩放手势已消费拖动，这里是双保险）
-        userScrollEnabled = allowSlide && !zoomState.isZoomed,
-        // 日漫从右往左：页序反转，右滑进入下一页；页码与进度仍按真实页索引上报
-        reverseLayout = settings.pdfRightToLeft,
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(background)
-            .pointerInput(pageCount) {
-                detectTapGestures(
-                    onDoubleTap = { onDoubleTap() },
-                    onTap = { offset ->
-                        if (
-                            ReadingGestures.resolveTap(offset.x, size.width.toFloat()) ==
-                            ReadingGestures.TapAction.TOGGLE_CHROME
-                        ) {
-                            onToggleChrome()
-                        }
-                    }
-                )
-            }
-    ) { page ->
-        BoxWithConstraints(
+            .edgeBackGestureExclusion(edgePx, bandHeightPx)
+    ) {
+        HorizontalPager(
+            state = pagerState,
+            userScrollEnabled = allowSlide,
+            reverseLayout = settings.pdfRightToLeft,
             modifier = Modifier
                 .fillMaxSize()
-                .background(background)
-                .padding(bottom = bottomSafeInset)
-                .pdfZoomable(zoomState),
-            contentAlignment = Alignment.Center
-        ) {
-            val density = LocalDensity.current
-            val targetW = with(density) { maxWidth.roundToPx() }.coerceAtLeast(1)
-            val targetH = with(density) { maxHeight.roundToPx() }.coerceAtLeast(1)
-            PdfPageImage(
-                rendererHolder = rendererHolder,
-                bitmapStore = bitmapStore,
-                pageIndex = page,
-                fitSize = IntSize(targetW, targetH),
-                fillWidth = false,
-                contentDescription = "PDF 第 ${page + 1} 页",
-                modifier = Modifier.fillMaxSize()
-            )
+                .pointerInput(pageCount, settings.pdfPageTurnMode, settings.pdfRightToLeft) {
+                    detectTapGestures(
+                        onDoubleTap = { offset ->
+                            val targetSize = if (zoomState.viewport.width > 0 && zoomState.viewport.height > 0) {
+                                zoomState.viewport
+                            } else {
+                                IntSize(size.width, size.height)
+                            }
+                            zoomState.toggleDoubleTapZoom(offset, targetSize)
+                        },
+                        onTap = { offset ->
+                            val action = ReadingGestures.resolveTap(
+                                x = offset.x,
+                                y = offset.y,
+                                width = size.width.toFloat(),
+                                height = size.height.toFloat(),
+                                mode = settings.pdfPageTurnMode,
+                                rightToLeft = settings.pdfRightToLeft
+                            )
+                            when (action) {
+                                ReadingGestures.TapAction.TOGGLE_CHROME -> onToggleChrome()
+                                ReadingGestures.TapAction.PREV -> if (!zoomState.isZoomed) goPrev()
+                                ReadingGestures.TapAction.NEXT -> if (!zoomState.isZoomed) goNext()
+                                ReadingGestures.TapAction.NONE -> Unit
+                            }
+                        }
+                    )
+                }
+        ) { page ->
+            val isCurrentPage = page == pagerState.currentPage
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(background)
+                    .padding(bottom = bottomSafeInset)
+                    .then(
+                        if (isCurrentPage) {
+                            Modifier.pdfZoomable(zoomState, PdfOuterScrollAxis.HORIZONTAL)
+                        } else {
+                            Modifier
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                val targetW = with(density) { maxWidth.roundToPx() }.coerceAtLeast(1)
+                val targetH = with(density) { maxHeight.roundToPx() }.coerceAtLeast(1)
+                PdfPageImage(
+                    rendererHolder = rendererHolder,
+                    bitmapStore = bitmapStore,
+                    pageIndex = page,
+                    fitSize = IntSize(targetW, targetH),
+                    fillWidth = false,
+                    zoomScale = if (isCurrentPage) zoomState.scale else 1f,
+                    contentColor = contentFg,
+                    contentDescription = "PDF 第 ${page + 1} 页",
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
+
+        ZoomResetPill(
+            zoomState = zoomState,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = bottomSafeInset + 16.dp)
+        )
     }
 }
 
@@ -487,12 +682,13 @@ private fun PdfVerticalReader(
     onJumpConsumed: () -> Unit,
     onProgress: (String, Float, Int, Int) -> Unit,
     onToggleChrome: () -> Unit,
-    onDoubleTap: () -> Unit = {},
+    onStopAutoTurn: () -> Unit,
     modifier: Modifier = Modifier,
     bottomSafeInset: Dp = ReadingLayout.statusOverlayContentHeight,
     pauseAutoTurn: Boolean = false
 ) {
     val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex =
             (ReaderPosition.parse(initialPosition) as? ReaderPosition.PageIndex)
@@ -501,6 +697,23 @@ private fun PdfVerticalReader(
     val pages = remember(pageCount) { (0 until pageCount).toList() }
     val zoomState = remember { PdfZoomState() }
     val aspectEpoch by rendererHolder.aspectEpoch.collectAsState()
+    val contentFg = contrastOn(background)
+
+    var isFingerDown by remember { mutableStateOf(false) }
+    var touchPaused by remember { mutableStateOf(false) }
+
+    val edgePx = with(density) { 24.dp.toPx() }
+    val bandHeightPx = with(density) { 180.dp.toPx() }
+
+    LaunchedEffect(isFingerDown) {
+        if (isFingerDown) {
+            touchPaused = true
+        } else if (touchPaused) {
+            delay(1500L)
+            touchPaused = false
+        }
+    }
+
     LaunchedEffect(listState, pageCount, aspectEpoch) {
         snapshotFlow { listState.firstVisibleItemIndex }
             .distinctUntilChanged()
@@ -536,20 +749,24 @@ private fun PdfVerticalReader(
             }
     }
 
-    val autoActive = settings.autoPageTurnEnabled && !pauseAutoTurn
-    // PDF 竖滑：用电子书字号/行距估行高（与设置一致），否则用固定 24sp 行高
-    LaunchedEffect(autoActive, settings.autoScrollLinesPerSec, settings.fontSizeSp) {
+    val autoActive = settings.autoPageTurnEnabled && !pauseAutoTurn && !zoomState.isZoomed
+    val pxPerSec = AutoPageTurn.clampLinesPerSec(settings.autoScrollLinesPerSec) *
+        with(density) { 30.dp.toPx() }
+
+    LaunchedEffect(autoActive, pxPerSec) {
         if (!autoActive) return@LaunchedEffect
         val frameMs = 16L
+        val pxPerFrame = pxPerSec * (frameMs / 1000f)
         while (isActive) {
-            val px = AutoPageTurn.scrollPxPerFrame(
-                fontSizeSp = settings.fontSizeSp.coerceAtLeast(16f),
-                lineSpacing = settings.lineSpacingMultiplier,
-                density = density.density,
-                linesPerSec = settings.autoScrollLinesPerSec,
-                frameMs = frameMs
-            )
-            listState.scroll { scrollBy(px) }
+            if (touchPaused) {
+                delay(100L)
+                continue
+            }
+            if (!listState.canScrollForward) {
+                onStopAutoTurn()
+                break
+            }
+            listState.scroll { scrollBy(pxPerFrame) }
             delay(frameMs)
         }
     }
@@ -558,15 +775,52 @@ private fun PdfVerticalReader(
         modifier = modifier
             .fillMaxSize()
             .background(background)
+            .edgeBackGestureExclusion(edgePx, bandHeightPx)
             .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    isFingerDown = true
+                    touchPaused = true
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                    } while (event.changes.any { it.pressed })
+                    isFingerDown = false
+                }
+            }
+            .pointerInput(settings.pdfPageTurnMode, settings.pdfRightToLeft) {
                 detectTapGestures(
-                    onDoubleTap = { onDoubleTap() },
+                    onDoubleTap = { offset ->
+                        zoomState.toggleDoubleTapZoom(
+                            offset,
+                            IntSize(size.width, size.height)
+                        )
+                    },
                     onTap = { offset ->
-                        if (
-                            ReadingGestures.resolveTap(offset.x, size.width.toFloat()) ==
-                            ReadingGestures.TapAction.TOGGLE_CHROME
-                        ) {
-                            onToggleChrome()
+                        val action = ReadingGestures.resolveTap(
+                            x = offset.x,
+                            y = offset.y,
+                            width = size.width.toFloat(),
+                            height = size.height.toFloat(),
+                            mode = settings.pdfPageTurnMode,
+                            rightToLeft = settings.pdfRightToLeft
+                        )
+                        when (action) {
+                            ReadingGestures.TapAction.TOGGLE_CHROME -> onToggleChrome()
+                            ReadingGestures.TapAction.PREV -> {
+                                if (!zoomState.isZoomed) {
+                                    scope.launch {
+                                        listState.animateScrollBy(-(size.height * 0.85f))
+                                    }
+                                }
+                            }
+                            ReadingGestures.TapAction.NEXT -> {
+                                if (!zoomState.isZoomed) {
+                                    scope.launch {
+                                        listState.animateScrollBy(size.height * 0.85f)
+                                    }
+                                }
+                            }
+                            ReadingGestures.TapAction.NONE -> Unit
                         }
                     }
                 )
@@ -577,11 +831,10 @@ private fun PdfVerticalReader(
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(bottom = bottomSafeInset + 16.dp),
-            // 放大后禁用滚动，拖动用于平移；缩回 1 倍恢复滚动
-            userScrollEnabled = !zoomState.isZoomed,
+            userScrollEnabled = true,
             modifier = Modifier
                 .fillMaxSize()
-                .pdfZoomable(zoomState)
+                .pdfZoomable(zoomState, PdfOuterScrollAxis.VERTICAL)
         ) {
             items(pages, key = { it }) { page ->
                 val aspect = rendererHolder.aspectOf(page)
@@ -597,6 +850,8 @@ private fun PdfVerticalReader(
                         (viewportW / aspect).roundToInt().coerceAtLeast(1)
                     ),
                     fillWidth = true,
+                    zoomScale = zoomState.scale,
+                    contentColor = contentFg,
                     contentDescription = "PDF 第 ${page + 1} 页",
                     modifier = Modifier
                         .fillMaxWidth()
@@ -604,7 +859,50 @@ private fun PdfVerticalReader(
                 )
             }
         }
+
+        ZoomResetPill(
+            zoomState = zoomState,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = bottomSafeInset + 16.dp)
+        )
     }
+}
+
+@Composable
+private fun ZoomResetPill(
+    zoomState: PdfZoomState,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = zoomState.isZoomed,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = modifier
+    ) {
+        Surface(
+            onClick = { zoomState.reset() },
+            shape = RoundedCornerShape(999.dp),
+            color = Color.Black.copy(alpha = 0.72f),
+            contentColor = Color.White,
+            shadowElevation = 4.dp
+        ) {
+            Text(
+                text = "${String.format(Locale.US, "%.1f×", zoomState.scale)} · 复位",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 12.sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+            )
+        }
+    }
+}
+
+private sealed interface PdfPageRenderState {
+    data object Loading : PdfPageRenderState
+    data class Ready(val bitmap: Bitmap) : PdfPageRenderState
+    data object Failed : PdfPageRenderState
 }
 
 @Composable
@@ -615,30 +913,68 @@ private fun PdfPageImage(
     fitSize: IntSize,
     fillWidth: Boolean,
     contentDescription: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    zoomScale: Float = 1f,
+    contentColor: Color = Color.White
 ) {
-    val key = "$pageIndex:${fitSize.width}x${fitSize.height}:$fillWidth"
-    var bitmap by remember(key) { mutableStateOf<Bitmap?>(bitmapStore.get(key)) }
+    var renderScale by remember(pageIndex) { mutableFloatStateOf(1f) }
+    var retryTick by remember(pageIndex) { mutableIntStateOf(0) }
 
-    LaunchedEffect(key) {
-        if (fitSize.width <= 0 || fitSize.height <= 0) return@LaunchedEffect
-        bitmapStore.get(key)?.let { cached ->
-            if (!cached.isRecycled) {
-                bitmapStore.touch(key)
-                bitmap = cached
-                return@LaunchedEffect
-            }
+    LaunchedEffect(zoomScale) {
+        val clamped = if (zoomScale <= PdfZoomState.ZOOMED_THRESHOLD) {
+            1f
+        } else {
+            zoomScale.coerceIn(1f, MAX_RENDER_ZOOM)
+        }
+        val quantized = (clamped * 4f).roundToInt() / 4f
+        if (quantized == renderScale) return@LaunchedEffect
+        delay(180L)
+        renderScale = quantized
+    }
+
+    val targetDims = remember(fitSize, renderScale) {
+        computeRenderDims(fitSize.width, fitSize.height, renderScale)
+    }
+    val key = remember(pageIndex, targetDims, fillWidth) {
+        if (fillWidth) {
+            "$pageIndex:${targetDims.width}:fillWidth"
+        } else {
+            "$pageIndex:${targetDims.width}x${targetDims.height}:fit"
+        }
+    }
+
+    var pageState by remember(pageIndex) {
+        val initial = bitmapStore.get(key)
+        mutableStateOf<PdfPageRenderState>(
+            if (initial != null && !initial.isRecycled) PdfPageRenderState.Ready(initial)
+            else PdfPageRenderState.Loading
+        )
+    }
+
+    LaunchedEffect(key, retryTick) {
+        if (targetDims.width <= 0 || targetDims.height <= 0) return@LaunchedEffect
+        val cached = bitmapStore.get(key)
+        if (cached != null && !cached.isRecycled) {
+            bitmapStore.touch(key)
+            pageState = PdfPageRenderState.Ready(cached)
+            return@LaunchedEffect
+        }
+        val hadBitmap = (pageState as? PdfPageRenderState.Ready)?.bitmap?.takeIf { !it.isRecycled }
+        if (hadBitmap == null) {
+            pageState = PdfPageRenderState.Loading
         }
         val rendered = withContext(Dispatchers.IO) {
             if (fillWidth) {
-                rendererHolder.renderPageFillWidth(pageIndex, fitSize.width)
+                rendererHolder.renderPageFillWidth(pageIndex, targetDims.width)
             } else {
-                rendererHolder.renderPageFit(pageIndex, fitSize.width, fitSize.height)
+                rendererHolder.renderPageFit(pageIndex, targetDims.width, targetDims.height)
             }
         }
         if (rendered != null) {
             bitmapStore.put(key, rendered)
-            bitmap = rendered
+            pageState = PdfPageRenderState.Ready(rendered)
+        } else if (hadBitmap == null) {
+            pageState = PdfPageRenderState.Failed
         }
     }
 
@@ -646,27 +982,66 @@ private fun PdfPageImage(
         onDispose { bitmapStore.unpin(key) }
     }
 
-    val bmp = bitmap
-    if (bmp != null && !bmp.isRecycled) {
-        Image(
-            bitmap = bmp.asImageBitmap(),
-            contentDescription = contentDescription,
-            contentScale = if (fillWidth) ContentScale.FillWidth else ContentScale.Fit,
-            modifier = modifier
-        )
-    } else {
-        Box(modifier = modifier, contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
+    when (val state = pageState) {
+        is PdfPageRenderState.Ready -> {
+            val bmp = state.bitmap
+            if (!bmp.isRecycled) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = contentDescription,
+                    contentScale = if (fillWidth) ContentScale.FillWidth else ContentScale.Fit,
+                    modifier = modifier
+                )
+            } else {
+                Box(modifier = modifier, contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            }
+        }
+        PdfPageRenderState.Loading -> {
+            Box(modifier = modifier, contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        }
+        PdfPageRenderState.Failed -> {
+            Box(modifier = modifier, contentAlignment = Alignment.Center) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(16.dp)
+                ) {
+                    Text(
+                        text = "第 ${pageIndex + 1} 页加载失败",
+                        color = contentColor,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(onClick = { retryTick++ }) {
+                        Text("点击重试", color = contentColor)
+                    }
+                }
+            }
         }
     }
 }
 
-private const val MAX_BITMAP_EDGE = 4096
+private fun computeRenderDims(baseW: Int, baseH: Int, renderScale: Float): IntSize {
+    if (baseW <= 0 || baseH <= 0) return IntSize.Zero
+    var w = (baseW * renderScale).roundToInt().coerceIn(1, MAX_BITMAP_EDGE)
+    var h = (baseH * renderScale).roundToInt().coerceIn(1, MAX_BITMAP_EDGE)
+    val pixels = w.toLong() * h.toLong()
+    if (pixels > MAX_BITMAP_PIXELS) {
+        val factor = sqrt(MAX_BITMAP_PIXELS.toDouble() / pixels.toDouble())
+        w = (w * factor).roundToInt().coerceAtLeast(1)
+        h = (h * factor).roundToInt().coerceAtLeast(1)
+    }
+    return IntSize(w, h)
+}
 
-/**
- * 系统 PdfRenderer 引擎；按视口像素渲染，保证全屏清晰。
- * 构造时缓存各页宽高比，避免滚动列表反复 openPage。
- */
+private const val MAX_BITMAP_EDGE = 4096
+private const val MAX_BITMAP_PIXELS = 12_000_000L
+private const val MAX_RENDER_ZOOM = 2.5f
+
 private class AndroidPdfEngine(descriptor: ParcelFileDescriptor) : PdfEngine {
     private var pfd: ParcelFileDescriptor? = descriptor
     private var renderer: PdfRenderer? = null
@@ -714,7 +1089,6 @@ private class AndroidPdfEngine(descriptor: ParcelFileDescriptor) : PdfEngine {
         }
     }
 
-    /** 等比缩放完整落入视口（左右翻页，一页铺满屏幕可用区域）。 */
     override suspend fun renderPageFit(index: Int, targetW: Int, targetH: Int): Bitmap? =
         session.withOpen {
             val r = renderer ?: return@withOpen null
@@ -724,14 +1098,12 @@ private class AndroidPdfEngine(descriptor: ParcelFileDescriptor) : PdfEngine {
                     targetW.toFloat() / page.width.toFloat(),
                     targetH.toFloat() / page.height.toFloat()
                 ).coerceAtLeast(0.1f)
-                // 按屏幕物理像素渲染；略抬清晰度
                 val w = (page.width * scale).roundToInt().coerceIn(1, MAX_BITMAP_EDGE)
                 val h = (page.height * scale).roundToInt().coerceIn(1, MAX_BITMAP_EDGE)
                 createAndRender(page, w, h)
             }
         }
 
-    /** 宽度铺满视口（上下滚动）。 */
     override suspend fun renderPageFillWidth(index: Int, targetW: Int): Bitmap? =
         session.withOpen {
             val r = renderer ?: return@withOpen null
@@ -752,10 +1124,6 @@ private class AndroidPdfEngine(descriptor: ParcelFileDescriptor) : PdfEngine {
     }
 }
 
-/**
- * PdfBox 软件渲染引擎：系统 PdfRenderer 打不开的加密 PDF 用它回退。
- * 速度较慢，仅在密码解锁后使用。
- */
 private class PdfBoxEngine(private val doc: PDDocument) : PdfEngine {
     private val renderer = PDFRenderer(doc)
     private val session = RenderSessionGate()
@@ -811,7 +1179,6 @@ private class PdfBoxEngine(private val doc: PDDocument) : PdfEngine {
             renderClamped(index, scale, box)
         }
 
-    /** 渲染边长与系统引擎对齐钳制，避免超大位图 OOM */
     private fun renderClamped(index: Int, scale: Float, box: PDRectangle): Bitmap? {
         val clamped = min(
             scale,

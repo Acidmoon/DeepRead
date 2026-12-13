@@ -2,6 +2,7 @@ package com.vibecoding.reader.ui.reader.text
 
 import com.vibecoding.reader.domain.model.ReaderPosition
 import com.vibecoding.reader.domain.model.TocEntry
+import com.vibecoding.reader.domain.reader.InMemoryTextSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -61,6 +62,26 @@ class TextPaginatorLogicTest {
         // 块应连续
         for (i in 1 until blocks.size) {
             assertEquals(blocks[i - 1].endOffset, blocks[i].startOffset)
+        }
+    }
+
+    @Test
+    fun buildChaptersAlignsSplitToNewlineWhenSourceProvided() {
+        val line = "这是一段不会被截断的测试句子。\n"
+        val text = line.repeat(200)
+        val source = InMemoryTextSource(text, emptyList())
+        val chapters = TextPaginator.buildChapters(
+            textLength = text.length,
+            toc = emptyList(),
+            maxChapterChars = 1000,
+            source = source
+        )
+        assertTrue(chapters.size >= 2)
+        assertEquals(0, chapters.first().start)
+        assertEquals(text.length, chapters.last().end)
+        for (i in 0 until chapters.lastIndex) {
+            assertEquals('\n', text[chapters[i].end - 1])
+            assertEquals(chapters[i].end, chapters[i + 1].start)
         }
     }
 }
