@@ -36,7 +36,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -185,21 +184,23 @@ private fun rememberAlignedChapters(
     totalLength: Int,
     toc: List<TocEntry>
 ): List<ChapterRange> {
-    val syncInitial = remember(source, totalLength, toc) {
-        if (source.fullText != null) {
-            TextPaginator.buildChapters(totalLength, toc, source = source)
-        } else {
-            TextPaginator.buildChapters(totalLength, toc)
-        }
+    var chapters by remember(source, totalLength, toc) {
+        mutableStateOf(
+            if (source.fullText != null) {
+                TextPaginator.buildChapters(totalLength, toc, source = source)
+            } else {
+                TextPaginator.buildChapters(totalLength, toc)
+            }
+        )
     }
-    val state by produceState(initialValue = syncInitial, source, totalLength, toc) {
+    LaunchedEffect(source, totalLength, toc) {
         if (source.fullText == null) {
-            value = withContext(Dispatchers.IO) {
+            chapters = withContext(Dispatchers.IO) {
                 TextPaginator.buildChapters(totalLength, toc, source = source)
             }
         }
     }
-    return state
+    return chapters
 }
 
 private fun Modifier.readerEdgeGestureExclusion(edgePx: Float, bandHeightPx: Float): Modifier = this
