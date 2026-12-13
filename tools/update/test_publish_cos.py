@@ -62,14 +62,16 @@ class PublishCosTest(unittest.TestCase):
             "prefix": "deepread",
         }
         uploaded: list[tuple[str, bytes]] = []
+        requested_urls: list[str] = []
 
         def fake_put(cfg, object_key, payload, **_kwargs):
             uploaded.append((object_key, payload))
 
         def fake_get(url, **_kwargs):
+            requested_urls.append(url)
+            if url.startswith("https://bkt-1250000000.cos.ap-nanjing.myqcloud.com/"):
+                return 404, b""
             if url.endswith("DeepRead-0.2.10.apk"):
-                if not uploaded:
-                    return 404, b""
                 return 200, apk_data
             if "update.json" in url:
                 return 200, uploaded[-1][1]
@@ -84,10 +86,16 @@ class PublishCosTest(unittest.TestCase):
 
             with mock.patch.object(publish_cos, "cos_put_object", side_effect=fake_put), \
                  mock.patch.object(publish_cos, "http_get_bytes", side_effect=fake_get):
-                res = publish_cos.publish(cfg, apk_path, manifest_path)
+                res = publish_cos.publish(
+                    cfg,
+                    apk_path,
+                    manifest_path,
+                    override_notes=["新说明一", "新说明二"],
+                )
 
         self.assertEqual("PUBLISHED", res["status"])
         self.assertFalse(res["reusedApk"])
+        self.assertTrue(requested_urls[0].startswith("https://bkt-1250000000.cos.ap-nanjing.myqcloud.com/"))
         self.assertEqual(
             ["deepread/releases/DeepRead-0.2.10.apk", "deepread/update.json"],
             [k for k, _ in uploaded],
@@ -97,6 +105,7 @@ class PublishCosTest(unittest.TestCase):
             "https://fitness.acidmoon.online/deepread/releases/DeepRead-0.2.10.apk",
             written_manifest["apkUrl"],
         )
+        self.assertEqual(["新说明一", "新说明二"], written_manifest["releaseNotes"])
 
     def test_publish_refuses_to_overwrite_different_apk_hash(self) -> None:
         apk_data = b"new-apk-bytes"

@@ -46,6 +46,7 @@ jobs:
           if [ "$EVENT_NAME" = "push" ]; then
             TAG="$REF_NAME"
             IS_DRAFT="false"
+            git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG" >/dev/null 2>&1 || true
             git for-each-ref --format='%(contents)' "refs/tags/$TAG" > "$NOTES_FILE"
             if [ ! -s "$NOTES_FILE" ] || [ -z "$(tr -d '[:space:]' < "$NOTES_FILE")" ]; then
               git log -1 --pretty=%s > "$NOTES_FILE"

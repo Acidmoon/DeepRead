@@ -148,9 +148,17 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def build_cdn_manifest(manifest: dict, public_apk_url: str) -> dict:
+def build_cdn_manifest(
+    manifest: dict,
+    public_apk_url: str,
+    override_notes: list[str] | None = None,
+) -> dict:
     updated = dict(manifest)
     updated["apkUrl"] = public_apk_url
+    if override_notes:
+        cleaned = [n.strip() for n in override_notes if n.strip()]
+        if cleaned:
+            updated["releaseNotes"] = cleaned
     return updated
 
 
@@ -271,6 +279,7 @@ def publish(
     manifest_path: Path,
     force_overwrite: bool = False,
     dry_run: bool = False,
+    override_notes: list[str] | None = None,
 ) -> dict:
     if not apk_path.is_file():
         raise SystemExit(f"找不到 APK：{apk_path}")
@@ -292,10 +301,11 @@ def publish(
     prefix = cfg["prefix"]
     apk_key = f"{prefix}/releases/{apk_name}" if prefix else f"releases/{apk_name}"
     manifest_key = f"{prefix}/update.json" if prefix else "update.json"
+    origin_apk_url = f"https://{cfg['origin_host']}/{apk_key}"
     public_apk_url = f"{cfg['public_origin']}/{apk_key}"
     public_manifest_url = f"{cfg['public_origin']}/{manifest_key}"
 
-    cdn_manifest = build_cdn_manifest(manifest, public_apk_url)
+    cdn_manifest = build_cdn_manifest(manifest, public_apk_url, override_notes=override_notes)
     cdn_manifest_bytes = (json.dumps(cdn_manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
     if dry_run:
@@ -312,14 +322,14 @@ def publish(
         }
 
     reused_apk = False
-    probe_status, probe_body = http_get_bytes(public_apk_url, timeout=60)
+    probe_status, probe_body = http_get_bytes(origin_apk_url, timeout=60)
     if probe_status == 200:
         remote_sha = sha256_bytes(probe_body)
         if len(probe_body) == len(apk_bytes) and remote_sha == actual_sha:
             reused_apk = True
         elif not force_overwrite:
             raise SystemExit(
-                f"远端已存在同名 APK 但哈希不一致（{public_apk_url}），为避免污染 immutable 缓存拒绝覆盖；请递增版本号或传入 --force-overwrite"
+                f"远端已存在同名 APK 但哈希不一致（{origin_apk_url}），为避免污染 immutable 缓存拒绝覆盖；请递增版本号或传入 --force-overwrite"
             )
 
     if not reused_apk:
@@ -331,7 +341,12 @@ def publish(
             cache_control=APK_CACHE_CONTROL,
             content_disposition=f'attachment; filename="{apk_name}"',
         )
-        verify_status, verify_body = http_get_bytes(public_apk_url, timeout=180)
+        verify_status, verify_body = 0, b""
+        for attempt_idx in range(4):
+            verify_status, verify_body = http_get_bytes(public_apk_url, timeout=180)
+            if verify_status != 404 or attempt_idx == 3:
+                break
+            time.sleep(4)
         if verify_status != 200:
             raise SystemExit(f"APK 公网回源校验失败 ({public_apk_url}, HTTP {verify_status})")
         if len(verify_body) != len(apk_bytes) or sha256_bytes(verify_body) != actual_sha:
@@ -349,7 +364,11 @@ def publish(
     if m_status != 200:
         raise SystemExit(f"update.json 公网回源校验失败 ({public_manifest_url}, HTTP {m_status})")
     remote_manifest = json.loads(m_body.decode("utf-8"))
-    if remote_manifest.get("versionCode") != manifest["versionCode"] or remote_manifest.get("sha256") != actual_sha:
+    if (
+        remote_manifest.get("versionCode") != manifest["versionCode"]
+        or remote_manifest.get("sha256") != actual_sha
+        or remote_manifest.get("releaseNotes") != cdn_manifest["releaseNotes"]
+    ):
         raise SystemExit("公网回查 update.json 与本次发布版本不一致")
 
     return {
@@ -372,21 +391,37 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--github-repo", default=DEFAULT_GITHUB_REPO)
     parser.add_argument("--prefix", default=DEFAULT_PREFIX)
     parser.add_argument("--env-file", type=Path, default=Path(__file__).resolve().parents[2] / "cos.local.env")
+    parser.add_argument("--note", action="append", default=[], help="覆盖 CDN update.json 中的更新说明（可多次指定）")
     parser.add_argument("--force-overwrite", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
 
     cfg = resolve_config(args.env_file, args.prefix)
+    override_notes = args.note or None
     if args.from_github_release:
         with tempfile.TemporaryDirectory(prefix="deepread-cdn-") as tmp:
             apk_path, manifest_path = fetch_github_release_assets(
                 args.github_repo, args.from_github_release, Path(tmp)
             )
-            result = publish(cfg, apk_path, manifest_path, args.force_overwrite, args.dry_run)
+            result = publish(
+                cfg,
+                apk_path,
+                manifest_path,
+                args.force_overwrite,
+                args.dry_run,
+                override_notes=override_notes,
+            )
     else:
         if not args.apk or not args.manifest:
             raise SystemExit("请指定 --apk 与 --manifest，或使用 --from-github-release <tag>")
-        result = publish(cfg, args.apk, args.manifest, args.force_overwrite, args.dry_run)
+        result = publish(
+            cfg,
+            args.apk,
+            args.manifest,
+            args.force_overwrite,
+            args.dry_run,
+            override_notes=override_notes,
+        )
 
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
