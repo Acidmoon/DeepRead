@@ -196,4 +196,126 @@ class TxtParserTest {
         assertEquals(2, toc.size)
         assertFalse(toc.any { it.title.contains("他说") })
     }
+
+    @Test
+    fun buildTocDetectsMarkdownWrappedChineseChapters() {
+        val text = """
+            ## 第一章 穿越成一个视角是什么鬼 ##
+            正文 A
+
+            ## 第二章 穿越完从棺材里爬出来又是什么鬼 ##
+            正文 B
+
+            ## 第三章 终于……能动了！ ##
+            正文 C
+
+            ## 番外-片段-尘埃落定之后 ##
+            正文 D
+        """.trimIndent()
+        val toc = TxtParser.buildToc(text)
+        assertEquals(4, toc.size)
+        assertEquals("第一章 穿越成一个视角是什么鬼", toc[0].title)
+        assertEquals("第二章 穿越完从棺材里爬出来又是什么鬼", toc[1].title)
+        assertEquals("第三章 终于……能动了！", toc[2].title)
+        assertEquals("番外-片段-尘埃落定之后", toc[3].title)
+    }
+
+    @Test
+    fun markdownWrappedBookIgnoresNonChapterNoiseHeadings() {
+        // 抓取失败留下的 ## None ## 不算章节，但不影响主「第X章」格式被选中
+        val text = """
+            ## 第一章 起 ##
+            正文
+            HTTP 502
+            ## None ##
+            HTTP 502
+            ## 第二章 承 ##
+            正文
+            ## None ##
+            正文
+        """.trimIndent()
+        val toc = TxtParser.buildToc(text)
+        assertEquals(listOf("第一章 起", "第二章 承"), toc.map { it.title })
+    }
+
+    @Test
+    fun sampleSelectionPicksDominantFormatFromBookStart() {
+        // 开头样本已经出现 3 个「第X章」，后面偶发一个 Markdown 标题不会改变主格式
+        val text = buildString {
+            repeat(3) { i ->
+                append("第${i + 1}章 第${i + 1}段\n")
+                append("正文\n")
+            }
+            append("## 随意的小标题 ##\n")
+            append("正文\n")
+        }
+        val toc = TxtParser.buildToc(text)
+        assertEquals(3, toc.size)
+        assertTrue(toc.all { it.title.startsWith("第") })
+    }
+
+    @Test
+    fun buildTocFallsBackToGenericMarkdownHeadings() {
+        val text = """
+            ## 起点 ##
+            正文
+
+            ## 转折 ##
+            正文
+
+            ## 终局 ##
+            正文
+        """.trimIndent()
+        val toc = TxtParser.buildToc(text)
+        assertEquals(listOf("起点", "转折", "终局"), toc.map { it.title })
+    }
+
+    @Test
+    fun markdownClosingHashRequiresWhitespace() {
+        // 「C#」这种以 # 结尾的标题不能被当成闭合井号剥掉
+        assertEquals(TocKind.CHAPTER, TxtParser.classifyHeading("## 第一章 C# ##")?.first)
+        val cleaned = TxtParser.classifyHeadingFull("## 第一章 C#", allowMarkdownFallback = true)
+        assertEquals("第一章 C#", cleaned?.title)
+    }
+
+    @Test
+    fun repeatedVolumeHeaderAboveEveryChapterIsDeduped() {
+        val text = """
+            第一卷 风起
+            第一章 少年
+            正文
+            第一卷 风起
+            第二章 远行
+            正文
+            第二卷 云涌
+            第三章 对决
+            正文
+            第二卷 云涌
+            第四章 终局
+            正文
+        """.trimIndent()
+        val toc = TxtParser.buildToc(text)
+        assertEquals(
+            listOf("第一卷 风起", "第一章 少年", "第二章 远行", "第二卷 云涌", "第三章 对决", "第四章 终局"),
+            toc.map { it.title }
+        )
+        assertEquals(listOf(0, 1, 1, 0, 1, 1), toc.map { it.level })
+        assertEquals(TocKind.VOLUME, toc[0].kind)
+        assertEquals(TocKind.VOLUME, toc[3].kind)
+    }
+
+    @Test
+    fun repeatedMarkdownWrappedVolumeHeaderIsAlsoDeduped() {
+        val text = """
+            ## 第一卷 风起 ##
+            ## 第一章 少年 ##
+            正文
+            ## 第一卷 风起 ##
+            ## 第二章 远行 ##
+            正文
+        """.trimIndent()
+        val toc = TxtParser.buildToc(text)
+        assertEquals(listOf("第一卷 风起", "第一章 少年", "第二章 远行"), toc.map { it.title })
+        assertEquals(listOf(0, 1, 1), toc.map { it.level })
+    }
 }

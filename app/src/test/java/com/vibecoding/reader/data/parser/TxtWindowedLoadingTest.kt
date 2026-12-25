@@ -192,6 +192,50 @@ class TxtWindowedLoadingTest {
     }
 
     @Test
+    fun markdownWrappedTxtIndexMatchesBuildToc() {
+        val file = tempTxt()
+        val text = (1..4).joinToString("\n") { i ->
+            "## 第${i}章 标题$i ##\n正文$i"
+        }
+        writeBytes(file, text.toByteArray(Charsets.UTF_8))
+        val index = TxtIndexer.build(file)
+        val expected = TxtParser.buildToc(TxtParser.readText(file))
+        assertEquals(expected.map { it.title to it.position },
+            index.tocEntries().map { it.title to it.position })
+        assertTrue(index.headings.all { it.kind == TocKind.CHAPTER })
+        assertEquals("第1章 标题1", index.headings.first().title)
+    }
+
+    @Test
+    fun repeatedVolumeHeadersAreDedupedInIndex() {
+        val file = tempTxt()
+        val text = """
+            第一卷 风起
+            第一章 少年
+            正文
+            第一卷 风起
+            第二章 远行
+            正文
+            第二卷 云涌
+            第三章 对决
+            正文
+            第二卷 云涌
+            第四章 终局
+            正文
+        """.trimIndent()
+        writeBytes(file, text.toByteArray(Charsets.UTF_8))
+        val index = TxtIndexer.build(file)
+        val expected = TxtParser.buildToc(TxtParser.readText(file))
+        assertEquals(expected.map { it.title to it.position },
+            index.tocEntries().map { it.title to it.position })
+        assertEquals(
+            listOf("第一卷 风起", "第一章 少年", "第二章 远行", "第二卷 云涌", "第三章 对决", "第四章 终局"),
+            index.headings.map { it.title }
+        )
+        assertEquals(listOf(0, 1, 1, 0, 1, 1), index.headings.map { it.level })
+    }
+
+    @Test
     fun prefixReadDoesNotRequireFullFileAndMatchesExcerptStart() {
         val file = tempTxt()
         val longBody = "第一章 开始\n" + "这是第一段正文，用来做封面节选。\n".repeat(50)

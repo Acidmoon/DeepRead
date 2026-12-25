@@ -32,6 +32,11 @@ object TxtIndexer {
 
     fun build(file: File, stamp: TxtFileStamp = TxtFileStamp.of(file)): TxtIndex {
         val charset = detectFileCharset(file)
+        // 和 Legado 一样先查看开头样本，选出整本书的章节格式
+        val sample = readPrefix(file, TxtParser.TOC_SAMPLE_CHARS, charset)
+        val selectedMarker = TxtParser.selectTocMarker(sample)
+        val allowMarkdownFallback = selectedMarker == TxtParser.ChapterMarker.MARKDOWN
+        val headingFilter = TxtParser.HeadingFilter(selectedMarker)
         val checkpoints = ArrayList<TxtCheckpoint>(64)
         val rawHeadings = ArrayList<TxtParser.HeadingCandidate>(256)
         checkpoints += TxtCheckpoint(0, 0L)
@@ -45,15 +50,17 @@ object TxtIndexer {
             val trimmed = line.toString().trim()
                 .trim('\uFEFF', '\u200B')
             if (trimmed.isNotEmpty()) {
-                TxtParser.classifyHeadingFull(trimmed)?.let { (kind, marker) ->
-                    rawHeadings += TxtParser.HeadingCandidate(
-                        kind = kind,
-                        title = trimmed.take(80),
-                        charOffset = lineStartChar,
-                        byteOffset = lineStartByte,
-                        marker = marker
-                    )
-                    checkpoints += TxtCheckpoint(lineStartChar, lineStartByte)
+                TxtParser.classifyHeadingFull(trimmed, allowMarkdownFallback)?.let { h ->
+                    if (headingFilter.accept(h)) {
+                        rawHeadings += TxtParser.HeadingCandidate(
+                            kind = h.kind,
+                            title = h.title.take(80),
+                            charOffset = lineStartChar,
+                            byteOffset = lineStartByte,
+                            marker = h.marker
+                        )
+                        checkpoints += TxtCheckpoint(lineStartChar, lineStartByte)
+                    }
                 }
             }
             line.setLength(0)
@@ -90,7 +97,7 @@ object TxtIndexer {
         }
 
         val uniqueCheckpoints = uniqueCheckpoints(checkpoints, total)
-        val headings = TxtParser.finalizeHeadings(rawHeadings)
+        val headings = TxtParser.finalizeHeadings(rawHeadings, selectedMarker = selectedMarker)
 
         return TxtIndex(
             version = TxtIndexStore.VERSION,

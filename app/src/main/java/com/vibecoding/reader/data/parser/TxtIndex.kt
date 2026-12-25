@@ -133,7 +133,8 @@ data class TxtFileStamp(
 
 object TxtIndexStore {
     const val FILE_NAME = "txt_index"
-    const val VERSION = 1
+    // 2: 章节识别改为开头样本选规则，旧 sidecar 的目录需要重建
+    const val VERSION = 2
 
     /** 每隔这么多规范化字符记录一个 char→byte 检查点（另加章起点）。 */
     const val CHECKPOINT_CHARS: Int = 16_384
