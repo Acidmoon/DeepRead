@@ -19,6 +19,7 @@ import com.vibecoding.reader.domain.search.TextSearch
 import com.vibecoding.reader.data.repo.BookRepository
 import com.vibecoding.reader.data.repo.BookmarkRepository
 import com.vibecoding.reader.data.repo.SettingsRepository
+import com.vibecoding.reader.data.cloud.ProgressSyncManager
 import com.vibecoding.reader.domain.bookshelf.BookCollection
 import com.vibecoding.reader.domain.model.Book
 import com.vibecoding.reader.domain.model.BookFormat
@@ -67,7 +68,8 @@ class ReaderViewModel(
     private val appContext: Context,
     private val bookRepository: BookRepository,
     private val bookmarkRepository: BookmarkRepository,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val progressSync: ProgressSyncManager? = null
 ) : ViewModel() {
 
     val book: StateFlow<Book?> = bookRepository.observeBook(bookId)
@@ -206,8 +208,10 @@ class ReaderViewModel(
             val collPos = BookCollection.collectionPosition(member.id, inner)
             bookRepository.updateProgress(bookId, collPos, overall)
             bookRepository.updateMemberProgress(member.id, inner, progress)
+            progressSync?.pushProgress(member.id, inner, progress)
         } else {
             bookRepository.updateProgress(bookId, position, progress)
+            progressSync?.pushProgress(bookId, position, progress)
         }
     }
 
@@ -622,7 +626,8 @@ class ReaderViewModel(
         private val appContext: Context,
         private val bookRepository: BookRepository,
         private val bookmarkRepository: BookmarkRepository,
-        private val settingsRepository: SettingsRepository
+        private val settingsRepository: SettingsRepository,
+        private val progressSync: ProgressSyncManager? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -631,7 +636,8 @@ class ReaderViewModel(
                 appContext,
                 bookRepository,
                 bookmarkRepository,
-                settingsRepository
+                settingsRepository,
+                progressSync
             ) as T
         }
     }

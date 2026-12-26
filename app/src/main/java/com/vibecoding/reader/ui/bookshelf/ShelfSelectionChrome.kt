@@ -58,7 +58,8 @@ fun ShelfSelectionTopBar(
     state: ShelfMultiSelectState,
     visibleBookIds: Collection<String>,
     onExit: () -> Unit,
-    onToggleSelectAll: () -> Unit
+    onToggleSelectAll: () -> Unit,
+    onUpload: (() -> Unit)? = null
 ) {
     val allSelected = ShelfMultiSelect.allVisibleSelected(state, visibleBookIds)
     TopAppBar(
@@ -75,6 +76,11 @@ fun ShelfSelectionTopBar(
             }
         },
         actions = {
+            if (onUpload != null && state.selectedCount > 0) {
+                TextButton(onClick = onUpload) {
+                    Text("上传")
+                }
+            }
             if (visibleBookIds.isNotEmpty()) {
                 TextButton(onClick = onToggleSelectAll) {
                     Text(if (allSelected) "取消全选" else "全选")

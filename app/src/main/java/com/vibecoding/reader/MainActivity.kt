@@ -191,12 +191,15 @@ private fun ReaderNavHost(
                         appContext = context.applicationContext,
                         bookRepository = container.bookRepository,
                         bookmarkRepository = container.bookmarkRepository,
-                        settingsRepository = container.settingsRepository
+                        settingsRepository = container.settingsRepository,
+                        progressSync = container.progressSync
                     )
                 )
                 ReaderScreen(
                     viewModel = vm,
-                    onBack = { navController.popBackStack() }
+                    onBack = { navController.popBackStack() },
+                    readerBackgroundPath = container.backgroundRepository.readerPath
+                        .collectAsStateWithLifecycle().value
                 )
             }
         }

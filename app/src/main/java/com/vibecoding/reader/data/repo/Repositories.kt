@@ -114,6 +114,12 @@ class BookRepository(
 
     suspend fun getBook(id: String): Book? = bookDao.getById(id)?.toDomain()
 
+    suspend fun getAllBooksOnce(): List<Book> = bookDao.getAllOnce().map { it.toDomain() }
+
+    suspend fun applyRemoteProgress(bookId: String, position: String, progress: Float, updatedAt: Long) {
+        bookDao.applyRemoteProgress(bookId, position, progress, updatedAt)
+    }
+
     suspend fun getBySourceUri(sourceUri: String): Book? {
         if (sourceUri.isBlank()) return null
         return bookDao.getBySourceUri(sourceUri)?.toDomain()

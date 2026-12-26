@@ -127,6 +127,7 @@ import com.vibecoding.reader.domain.reader.StatusOverlayTitle
 import com.vibecoding.reader.domain.reader.StatusOverlayVisibility
 import com.vibecoding.reader.domain.search.TextSearch
 import com.vibecoding.reader.ui.common.AppBottomStatusBar
+import com.vibecoding.reader.ui.common.AppBackground
 import com.vibecoding.reader.ui.common.contrastOn
 import com.vibecoding.reader.ui.common.rememberReadingBottomSafeInset
 import com.vibecoding.reader.ui.reader.pdf.PdfReader
@@ -167,7 +168,8 @@ private data class InlineNotice(
 @Composable
 fun ReaderScreen(
     viewModel: ReaderViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    readerBackgroundPath: String? = null
 ) {
     val book by viewModel.book.collectAsStateWithLifecycle()
     val content by viewModel.content.collectAsStateWithLifecycle()
@@ -180,6 +182,15 @@ fun ReaderScreen(
     val collectionMembers by viewModel.collectionMembers.collectAsStateWithLifecycle()
     val currentMember by viewModel.currentMember.collectAsStateWithLifecycle()
     val readingBook = currentMember ?: book
+    val useReaderBackground = !readerBackgroundPath.isNullOrBlank() &&
+        readingBook?.format?.isEbook == true
+    val readerTextSettings = remember(settings, useReaderBackground) {
+        if (useReaderBackground) {
+            settings.copy(backgroundColor = settings.backgroundColor and 0x00FFFFFF)
+        } else {
+            settings
+        }
+    }
 
     var showChrome by remember { mutableStateOf(false) }
     var sheetKind by remember { mutableStateOf<SheetKind?>(null) }
@@ -405,7 +416,16 @@ fun ReaderScreen(
     }
 
     ReaderTheme(darkTheme = chromeDark) {
-        Scaffold(
+        Box(Modifier.fillMaxSize()) {
+            if (useReaderBackground) {
+                AppBackground(
+                    path = readerBackgroundPath,
+                    modifier = Modifier.matchParentSize(),
+                    scrimAlpha = if (chromeDark) 0.58f else 0.38f,
+                    blurRadius = 16.dp
+                )
+            }
+            Scaffold(
             snackbarHost = {
                 SnackbarHost(
                     hostState = snackbar,
@@ -414,7 +434,7 @@ fun ReaderScreen(
                         .padding(bottom = snackbarBottomOffset)
                 )
             },
-            containerColor = pageBg
+            containerColor = if (useReaderBackground) Color.Transparent else pageBg
         ) { padding ->
             Box(
                 Modifier
@@ -538,7 +558,7 @@ fun ReaderScreen(
                                             toc = content.toc,
                                             textSource = content.textSource,
                                             totalLength = content.totalLength,
-                                            settings = settings,
+                                            settings = readerTextSettings,
                                             initialPosition = content.initialPosition,
                                             jumpPosition = jumpPosition,
                                             onJumpConsumed = viewModel::consumeJump,
@@ -804,6 +824,7 @@ fun ReaderScreen(
                     )
                 }
             }
+        }
         }
 
         val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)

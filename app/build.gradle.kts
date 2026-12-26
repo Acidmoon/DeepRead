@@ -16,14 +16,15 @@ android {
         applicationId = "com.vibecoding.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.2.11"
+        versionCode = 17
+        versionName = "0.2.12"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // debug 默认关闭自动检查；release 在对应 buildType 里打开。不向包内写入任何令牌。
         buildConfigField("boolean", "UPDATE_CHECKS_ENABLED", "false")
         buildConfigField("String", "UPDATE_GITHUB_OWNER", "\"Acidmoon\"")
         buildConfigField("String", "UPDATE_GITHUB_REPO", "\"DeepRead\"")
         buildConfigField("String", "UPDATE_CDN_BASE_URL", "\"https://fitness.acidmoon.online/deepread\"")
+        buildConfigField("String", "LIBRARY_BASE_URL", "\"https://library.waterhill.cyou\"")
     }
 
     signingConfigs {

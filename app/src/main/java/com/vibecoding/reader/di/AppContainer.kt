@@ -3,6 +3,11 @@ package com.vibecoding.reader.di
 import android.content.Context
 import android.net.Uri
 import com.vibecoding.reader.BuildConfig
+import com.vibecoding.reader.data.cloud.AuthRepository
+import com.vibecoding.reader.data.cloud.BackgroundRepository
+import com.vibecoding.reader.data.cloud.CloudApiClient
+import com.vibecoding.reader.data.cloud.LibraryRepository
+import com.vibecoding.reader.data.cloud.ProgressSyncManager
 import com.vibecoding.reader.data.db.AppDatabase
 import com.vibecoding.reader.data.import.BookImporter
 import com.vibecoding.reader.data.repo.BookRepository
@@ -71,6 +76,22 @@ class AppContainer(context: Context) {
     val externalOpen = ExternalOpenController()
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val cloudApi = CloudApiClient()
+    val authRepository = AuthRepository(appContext, cloudApi)
+    val libraryRepository = LibraryRepository(
+        context = appContext,
+        api = cloudApi,
+        authRepository = authRepository,
+        bookRepository = bookRepository,
+        bookImporter = bookImporter
+    )
+    val backgroundRepository = BackgroundRepository(appContext)
+    val progressSync = ProgressSyncManager(
+        api = cloudApi,
+        authRepository = authRepository,
+        bookRepository = bookRepository,
+        scope = appScope
+    )
     val updateController = UpdateController(
         context = appContext,
         enabled = BuildConfig.UPDATE_CHECKS_ENABLED,
@@ -89,6 +110,19 @@ class AppContainer(context: Context) {
     init {
         appScope.launch {
             runCatching { PdfPasswordAccess.migrateLegacyAll(appContext, bookRepository) }
+        }
+        appScope.launch {
+            if (authRepository.token() != null) {
+                runCatching { authRepository.refreshMe() }
+                runCatching { progressSync.pullAndApply() }
+            }
+            var lastToken = authRepository.state.value.token
+            authRepository.state.collect { state ->
+                if (state.token != null && state.token != lastToken) {
+                    runCatching { progressSync.pullAndApply() }
+                }
+                lastToken = state.token
+            }
         }
     }
 }

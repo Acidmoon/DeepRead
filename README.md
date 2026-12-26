@@ -1,6 +1,6 @@
 # Reader — Android 平板阅读器
 
-本地优先的 Android 平板阅读器（也适配手机），支持书架、书签、全文搜索，以及 TXT / Markdown / EPUB / DOCX / PDF。当前版本 0.2.11。
+本地优先的 Android 平板阅读器（也适配手机），支持书架、书签、全文搜索，以及 TXT / Markdown / EPUB / DOCX / PDF。当前版本 0.2.12。
 
 ## 功能
 
@@ -13,6 +13,7 @@
 - **版式文档**：PDF（全屏按页渲染、独立设置、可选从右往左日漫翻页、双指缩放、加密文档密码解锁与记忆）
   - 支持基于文字层的全文搜索（不做 OCR）；加密文档需先解锁
 - **虚拟合集**：把多本已入库的书（PDF / TXT 等）收成一条书架入口，不拼接、不覆盖、不删除源文件；目录按分卷嵌套，读完一本可进入字典序下一本；进度按整部合集计算；拆分后源书回到书架并保留各自进度与书签
+- **云端图书馆**：底部「图书馆」可浏览/搜索所有用户上传到 R2 的图书，登录后可上传（直接选文件或长按书架书籍上传）与下载；支持邮箱验证码注册、登录、忘记密码，并在登录后同步阅读进度；「我的」提供账号信息、版本更新与本地磨砂玻璃背景设置（背景图不上传服务器）
 - **阅读**：手势翻页与菜单、自动翻页、应用内亮度 / 护眼叠层、可拖动进度条、阅读不息屏、底部状态浮层（章节名与进度，可隐藏）
 - **从其他应用打开**：处理 `ACTION_VIEW` / `onNewIntent`，已在书架的同一来源会直接打开，否则导入后再打开
 - **目录 / 书签 / 封面**：导入预生成，旧书自动补齐；加密 PDF 在解锁后补封面和目录
@@ -40,7 +41,7 @@
 
 release 包默认开启混淆。若未提供正式签名密钥，会使用 debug 签名以便本机安装，**这不是正式发布签名**。如需正式签名，在仓库根目录或 `app/` 下放置已被 git 忽略的 `key.properties`（`storeFile` / `storePassword` / `keyAlias` / `keyPassword`），不要把密钥提交进仓库。已经用 debug 签名安装过的包，换成新密钥后将无法覆盖升级。
 
-正式版支持从本仓库的 GitHub Releases 检查并安装更新（侧载分发）。详情见 [docs/github-release-updates.md](docs/github-release-updates.md)。当前 0.2.11 / versionCode 16 通过本仓库已发布的 GitHub Release（APK + `update.json`）检查更新。不要把 CI 里 debug 签名的 fallback 包当作更新资产。若以后上架 Google Play，不能使用本应用内自更新权限方案。检查更新需要设备能访问 GitHub。
+正式版支持从本仓库的 GitHub Releases 检查并安装更新（侧载分发）。详情见 [docs/github-release-updates.md](docs/github-release-updates.md)。当前 0.2.12 / versionCode 17 通过本仓库已发布的 GitHub Release（APK + `update.json`）检查更新。不要把 CI 里 debug 签名的 fallback 包当作更新资产。若以后上架 Google Play，不能使用本应用内自更新权限方案。检查更新需要设备能访问 GitHub。
 
 ## 单元测试
 

@@ -116,6 +116,22 @@ interface BookDao {
     @Query("SELECT * FROM books WHERE collectionId = :collectionId")
     suspend fun getByCollection(collectionId: String): List<BookEntity>
 
+    @Query("SELECT * FROM books")
+    suspend fun getAllOnce(): List<BookEntity>
+
+    @Query(
+        """
+        UPDATE books SET lastPosition = :position, progressPercent = :progress, updatedAt = :updatedAt
+        WHERE id = :id AND updatedAt < :updatedAt
+        """
+    )
+    suspend fun applyRemoteProgress(
+        id: String,
+        position: String,
+        progress: Float,
+        updatedAt: Long
+    )
+
     @Query("UPDATE books SET collectionId = :collectionId, updatedAt = :updatedAt WHERE id = :id")
     suspend fun setCollectionId(id: String, collectionId: String?, updatedAt: Long)
 

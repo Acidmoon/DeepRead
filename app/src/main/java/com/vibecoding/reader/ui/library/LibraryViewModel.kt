@@ -1,0 +1,136 @@
+package com.vibecoding.reader.ui.library
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.vibecoding.reader.data.cloud.CloudBook
+import com.vibecoding.reader.data.cloud.LibraryRepository
+import com.vibecoding.reader.data.repo.BookRepository
+import com.vibecoding.reader.domain.model.Book
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class LibraryUiState(
+    val books: List<CloudBook> = emptyList(),
+    val total: Int = 0,
+    val query: String = "",
+    val loading: Boolean = false,
+    val error: String? = null,
+    val downloadingId: String? = null,
+    val downloadProgress: Int = 0,
+    val uploading: Boolean = false,
+    val uploadProgress: Int = 0,
+    val message: String? = null
+)
+
+class LibraryViewModel(
+    private val libraryRepository: LibraryRepository,
+    bookRepository: BookRepository
+) : ViewModel() {
+
+    private val _ui = MutableStateFlow(LibraryUiState())
+    val ui: StateFlow<LibraryUiState> = _ui.asStateFlow()
+
+    /** cloud book id -> local shelf Book (already downloaded) */
+    val localByRemote: StateFlow<Map<String, Book>> = bookRepository.observeBooks()
+        .map { books ->
+            books.mapNotNull { b ->
+                b.remoteId?.takeIf { it.isNotBlank() }?.let { remote -> remote to b }
+            }.toMap()
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    private var searchJob: Job? = null
+
+    init {
+        refresh()
+    }
+
+    fun setQuery(value: String) {
+        _ui.update { it.copy(query = value) }
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            delay(350)
+            load()
+        }
+    }
+
+    fun refresh() {
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch { load() }
+    }
+
+    private suspend fun load() {
+        _ui.update { it.copy(loading = true, error = null) }
+        runCatching { libraryRepository.listBooks(_ui.value.query) }
+            .onSuccess { books ->
+                _ui.update { it.copy(books = books, loading = false, error = null) }
+            }
+            .onFailure { e ->
+                _ui.update { it.copy(loading = false, error = e.message ?: "图书馆加载失败") }
+            }
+    }
+
+    fun consumeMessage() {
+        _ui.update { it.copy(message = null) }
+    }
+
+    fun download(cloud: CloudBook, onDownloaded: (Book) -> Unit) {
+        if (_ui.value.downloadingId != null) return
+        viewModelScope.launch {
+            _ui.update { it.copy(downloadingId = cloud.id, downloadProgress = 0, message = null) }
+            runCatching {
+                libraryRepository.downloadBook(cloud) { percent ->
+                    _ui.update { it.copy(downloadProgress = percent) }
+                }
+            }.onSuccess { book ->
+                _ui.update { it.copy(downloadingId = null, downloadProgress = 0, message = "已下载《${cloud.title}》到书架") }
+                onDownloaded(book)
+            }.onFailure { e ->
+                _ui.update { it.copy(downloadingId = null, downloadProgress = 0, message = e.message ?: "下载失败") }
+            }
+        }
+    }
+
+    fun uploadBooks(books: List<Book>) {
+        if (books.isEmpty() || _ui.value.uploading) return
+        viewModelScope.launch {
+            _ui.update { it.copy(uploading = true, uploadProgress = 0, message = null) }
+            var ok = 0
+            val errors = mutableListOf<String>()
+            for (book in books) {
+                runCatching {
+                    libraryRepository.uploadBook(book) { percent ->
+                        _ui.update { it.copy(uploadProgress = percent) }
+                    }
+                }.onSuccess { ok++ }.onFailure { e ->
+                    errors += "${book.title}: ${e.message ?: "上传失败"}"
+                }
+            }
+            val msg = if (errors.isEmpty()) {
+                "已上传 $ok 本到图书馆"
+            } else {
+                "上传成功 $ok 本，失败 ${errors.size} 本：${errors.first()}"
+            }
+            _ui.update { it.copy(uploading = false, uploadProgress = 0, message = msg) }
+            if (ok > 0) load()
+        }
+    }
+
+    class Factory(
+        private val libraryRepository: LibraryRepository,
+        private val bookRepository: BookRepository
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T =
+            LibraryViewModel(libraryRepository, bookRepository) as T
+    }
+}
