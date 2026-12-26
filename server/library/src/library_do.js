@@ -126,6 +126,15 @@ export class LibraryState {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS rate_limits (
       k TEXT PRIMARY KEY, count INTEGER NOT NULL, reset_at INTEGER NOT NULL
     )`);
+    const bookCols = this.sql.exec(`PRAGMA table_info(books)`).toArray();
+    if (!bookCols.some((c) => c.name === 'category')) {
+      this.sql.exec(`ALTER TABLE books ADD COLUMN category TEXT`);
+    }
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS categories (
+      name TEXT COLLATE NOCASE PRIMARY KEY, created_by TEXT, created_at INTEGER NOT NULL
+    )`);
+    this.sql.exec(`INSERT OR IGNORE INTO categories (name, created_by, created_at) VALUES ('小说', NULL, 1)`);
+    this.sql.exec(`INSERT OR IGNORE INTO categories (name, created_by, created_at) VALUES ('数学', NULL, 2)`);
     this.sql.exec(`CREATE INDEX IF NOT EXISTS books_status_created ON books (status, created_at DESC)`);
     this.sql.exec(`CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id)`);
     this.sql.exec(`CREATE INDEX IF NOT EXISTS progress_user ON progress (user_id)`);
@@ -157,6 +166,7 @@ export class LibraryState {
       '/me': this.handleMe,
       '/logout': this.handleLogout,
       '/reset': this.handleReset,
+      '/categories/list': this.handleCategoriesList,
       '/books/list': this.handleBooksList,
       '/books/get': this.handleBookGet,
       '/books/init': this.handleBooksInit,
@@ -370,20 +380,22 @@ export class LibraryState {
 
   async handleBooksList(body) {
     const q = String(body.q || '').trim().slice(0, 60);
+    const category = normalizeName(body.category || '').slice(0, 50);
     const limit = Math.max(1, Math.min(100, Number(body.limit) || 60));
     const offset = Math.max(0, Number(body.offset) || 0);
     const like = `%${escapeLike(q)}%`;
     const rows = this.sql.exec(
-      `SELECT b.id, b.owner_id, b.title, b.author, b.format, b.size, b.created_at, b.updated_at,
+      `SELECT b.id, b.owner_id, b.title, b.author, b.category, b.format, b.size, b.created_at, b.updated_at,
               (b.cover_key IS NOT NULL) AS has_cover, u.nickname AS owner_nickname
        FROM books b LEFT JOIN users u ON u.id = b.owner_id
        WHERE b.status = 'ready' AND (? = '' OR b.title LIKE ? ESCAPE '\\' OR IFNULL(b.author, '') LIKE ? ESCAPE '\\')
+         AND (? = '' OR IFNULL(b.category, '') = ? COLLATE NOCASE)
        ORDER BY b.created_at DESC LIMIT ? OFFSET ?`,
-      q, like, like, limit, offset
+      q, like, like, category, category, limit, offset
     ).toArray();
     const total = Number(this.sql.exec(
-      `SELECT COUNT(*) AS c FROM books WHERE status = 'ready' AND (? = '' OR title LIKE ? ESCAPE '\\' OR IFNULL(author, '') LIKE ? ESCAPE '\\')`,
-      q, like, like
+      `SELECT COUNT(*) AS c FROM books WHERE status = 'ready' AND (? = '' OR title LIKE ? ESCAPE '\\' OR IFNULL(author, '') LIKE ? ESCAPE '\\') AND (? = '' OR IFNULL(category, '') = ? COLLATE NOCASE)`,
+      q, like, like, category, category
     ).toArray()[0].c);
     return json({
       ok: true,
@@ -392,6 +404,7 @@ export class LibraryState {
         id: r.id,
         title: r.title,
         author: r.author || null,
+        category: r.category || null,
         format: r.format,
         size: Number(r.size),
         createdAt: Number(r.created_at),
@@ -416,6 +429,8 @@ export class LibraryState {
     if (!Number.isInteger(size) || size <= 0 || size > MAX_BOOK_BYTES) {
       return fail(413, '文件大小需要在 1 字节到 100MB 之间（Cloudflare 请求体上限）', 'FILE_TOO_LARGE');
     }
+    const resolved = this.resolveCategory(body.category, user.id);
+    if (resolved.error) return resolved.error;
     const rl = this.consumeRate([
       { k: `upload-user-hour:${user.id}`, limit: 20, window: 3600 },
       { k: `upload-ip-hour:${body.ip || 'unknown'}`, limit: 40, window: 3600 },
@@ -424,12 +439,33 @@ export class LibraryState {
     const id = crypto.randomUUID();
     const now = Date.now();
     this.sql.exec(
-      `INSERT INTO books (id, owner_id, title, author, format, filename, size, sha256, r2_key, status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, 'draft', ?, ?)`,
-      id, user.id, title, author || null, format, filename, String(body.sha256 || '').toLowerCase().slice(0, 64),
+      `INSERT INTO books (id, owner_id, title, author, category, format, filename, size, sha256, r2_key, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'draft', ?, ?)`,
+      id, user.id, title, author || null, resolved.name, format, filename, String(body.sha256 || '').toLowerCase().slice(0, 64),
       `books/${id}/file`, now, now
     );
     return json({ ok: true, id });
+  }
+
+  resolveCategory(raw, userId) {
+    const name = normalizeName(raw).slice(0, 50);
+    if (!name) return { error: fail(400, '请选择或填写图书分类', 'CATEGORY_REQUIRED') };
+    const existing = this.sql.exec(
+      'SELECT name FROM categories WHERE name = ? COLLATE NOCASE', name
+    ).toArray()[0];
+    if (existing) return { name: existing.name };
+    this.sql.exec(
+      'INSERT INTO categories (name, created_by, created_at) VALUES (?, ?, ?)',
+      name, userId, Date.now()
+    );
+    return { name };
+  }
+
+  async handleCategoriesList() {
+    const rows = this.sql.exec(
+      'SELECT name FROM categories ORDER BY created_at ASC, name ASC'
+    ).toArray();
+    return json({ ok: true, categories: rows.map((r) => r.name) });
   }
 
   async handleBookGet(body) {
@@ -472,8 +508,16 @@ export class LibraryState {
     if (!user) return fail(401, '请先登录', 'UNAUTHORIZED');
     const owned = await this.findOwnedBook(user, body.id);
     if (owned.error) return owned.error;
-    const author = normalizeName(body.author).slice(0, 100);
-    this.sql.exec('UPDATE books SET author = ?, updated_at = ? WHERE id = ?', author || null, Date.now(), owned.book.id);
+    const now = Date.now();
+    if (Object.prototype.hasOwnProperty.call(body, 'author')) {
+      const author = normalizeName(body.author).slice(0, 100);
+      this.sql.exec('UPDATE books SET author = ?, updated_at = ? WHERE id = ?', author || null, now, owned.book.id);
+    }
+    if (Object.prototype.hasOwnProperty.call(body, 'category')) {
+      const resolved = this.resolveCategory(body.category, user.id);
+      if (resolved.error) return resolved.error;
+      this.sql.exec('UPDATE books SET category = ?, updated_at = ? WHERE id = ?', resolved.name, now, owned.book.id);
+    }
     const row = this.sql.exec(
       `SELECT b.*, u.nickname AS owner_nickname FROM books b LEFT JOIN users u ON u.id = b.owner_id WHERE b.id = ?`,
       owned.book.id
@@ -527,6 +571,7 @@ export class LibraryState {
       id: r.id,
       title: r.title,
       author: r.author || null,
+      category: r.category || null,
       format: r.format,
       size: Number(r.size),
       createdAt: Number(r.created_at),

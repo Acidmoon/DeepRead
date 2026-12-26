@@ -122,7 +122,7 @@ interface BookDao {
     @Query(
         """
         UPDATE books SET lastPosition = :position, progressPercent = :progress, updatedAt = :updatedAt
-        WHERE id = :id AND updatedAt < :updatedAt
+        WHERE id = :id
         """
     )
     suspend fun applyRemoteProgress(

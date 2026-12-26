@@ -24,6 +24,7 @@ data class LibraryUiState(
     val books: List<CloudBook> = emptyList(),
     val total: Int = 0,
     val query: String = "",
+    val categoryFilter: String = "",
     val loading: Boolean = false,
     val error: String? = null,
     val downloadingId: String? = null,
@@ -42,6 +43,9 @@ class LibraryViewModel(
     private val _ui = MutableStateFlow(LibraryUiState())
     val ui: StateFlow<LibraryUiState> = _ui.asStateFlow()
 
+    private val _categories = MutableStateFlow<List<String>>(emptyList())
+    val categories: StateFlow<List<String>> = _categories.asStateFlow()
+
     /** cloud book id -> local shelf Book (already downloaded) */
     val localByRemote: StateFlow<Map<String, Book>> = bookRepository.observeBooks()
         .map { books ->
@@ -54,7 +58,15 @@ class LibraryViewModel(
     private var searchJob: Job? = null
 
     init {
+        refreshCategories()
         refresh()
+    }
+
+    fun refreshCategories() {
+        viewModelScope.launch {
+            runCatching { libraryRepository.listCategories() }
+                .onSuccess { list -> _categories.value = list }
+        }
     }
 
     fun setQuery(value: String) {
@@ -66,6 +78,13 @@ class LibraryViewModel(
         }
     }
 
+    fun setCategoryFilter(category: String) {
+        if (_ui.value.categoryFilter == category) return
+        _ui.update { it.copy(categoryFilter = category) }
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch { load() }
+    }
+
     fun refresh() {
         searchJob?.cancel()
         searchJob = viewModelScope.launch { load() }
@@ -73,7 +92,7 @@ class LibraryViewModel(
 
     private suspend fun load() {
         _ui.update { it.copy(loading = true, error = null) }
-        runCatching { libraryRepository.listBooks(_ui.value.query) }
+        runCatching { libraryRepository.listBooks(_ui.value.query, _ui.value.categoryFilter) }
             .onSuccess { books ->
                 _ui.update { it.copy(books = books, loading = false, error = null) }
             }
@@ -104,7 +123,7 @@ class LibraryViewModel(
         }
     }
 
-    fun uploadBooks(books: List<Book>) {
+    fun uploadBooks(books: List<Book>, category: String) {
         if (books.isEmpty() || _ui.value.uploading) return
         viewModelScope.launch {
             _ui.update { it.copy(uploading = true, uploadProgress = 0, message = null) }
@@ -112,7 +131,7 @@ class LibraryViewModel(
             val errors = mutableListOf<String>()
             for (book in books) {
                 runCatching {
-                    libraryRepository.uploadBook(book) { percent ->
+                    libraryRepository.uploadBook(book, category) { percent ->
                         _ui.update { it.copy(uploadProgress = percent) }
                     }
                 }.onSuccess { ok++ }.onFailure { e ->
@@ -125,7 +144,10 @@ class LibraryViewModel(
                 "上传成功 $ok 本，失败 ${errors.size} 本：${errors.first()}"
             }
             _ui.update { it.copy(uploading = false, uploadProgress = 0, message = msg) }
-            if (ok > 0) load()
+            if (ok > 0) {
+                refreshCategories()
+                load()
+            }
         }
     }
 

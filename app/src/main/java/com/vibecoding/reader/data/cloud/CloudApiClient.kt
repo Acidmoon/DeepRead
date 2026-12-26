@@ -296,11 +296,18 @@ class LibraryRepository(
     private val bookRepository: BookRepository,
     private val bookImporter: com.vibecoding.reader.data.import.BookImporter
 ) {
-    suspend fun listBooks(query: String): List<CloudBook> = withContext(Dispatchers.IO) {
+    suspend fun listBooks(query: String, category: String = ""): List<CloudBook> = withContext(Dispatchers.IO) {
         val q = if (query.isBlank()) "" else "&q=${CloudApiClient.encodeQuery(query.trim())}"
-        val r = api.requestJson("GET", "/api/books?limit=100$q")
+        val cat = if (category.isBlank()) "" else "&category=${CloudApiClient.encodeQuery(category.trim())}"
+        val r = api.requestJson("GET", "/api/books?limit=100$q$cat")
         val arr = r.optJSONArray("books") ?: return@withContext emptyList()
         (0 until arr.length()).map { parseBook(arr.getJSONObject(it)) }
+    }
+
+    suspend fun listCategories(): List<String> = withContext(Dispatchers.IO) {
+        val r = api.requestJson("GET", "/api/categories")
+        val arr = r.optJSONArray("categories") ?: return@withContext emptyList()
+        (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() } }
     }
 
     suspend fun getBook(id: String): CloudBook = withContext(Dispatchers.IO) {
@@ -308,7 +315,7 @@ class LibraryRepository(
         parseBook(r.getJSONObject("book"))
     }
 
-    suspend fun uploadBook(book: Book, onProgress: ((Int) -> Unit)? = null): CloudBook =
+    suspend fun uploadBook(book: Book, category: String, onProgress: ((Int) -> Unit)? = null): CloudBook =
         withContext(Dispatchers.IO) {
             val token = authRepository.token()
                 ?: throw CloudApiException(401, "UNAUTHORIZED", "请先登录")
@@ -323,6 +330,7 @@ class LibraryRepository(
                 JSONObject()
                     .put("title", book.title)
                     .put("author", book.author ?: "")
+                    .put("category", category.trim())
                     .put("format", book.format.name)
                     .put("size", size)
                     .put("sha256", sha)
@@ -353,20 +361,7 @@ class LibraryRepository(
                 )
                 val cloud = parseBook(done.getJSONObject("book"))
                 if (book.remoteId != id) {
-                    val linked = book.copy(remoteId = id)
-                    bookRepository.upsert(linked)
-                    if (linked.lastPosition.isNotBlank()) {
-                        runCatching {
-                            api.requestJson(
-                                "PUT", "/api/progress",
-                                JSONObject()
-                                    .put("bookKey", "cloud:$id")
-                                    .put("position", linked.lastPosition)
-                                    .put("progress", linked.progressPercent.toDouble().coerceIn(0.0, 1.0)),
-                                token = token
-                            )
-                        }
-                    }
+                    bookRepository.upsert(book.copy(remoteId = id))
                 }
                 onProgress?.invoke(100)
                 cloud
@@ -419,6 +414,16 @@ class LibraryRepository(
         parseBook(r.getJSONObject("book"))
     }
 
+    suspend fun updateCategory(id: String, category: String): CloudBook = withContext(Dispatchers.IO) {
+        val token = authRepository.token() ?: throw CloudApiException(401, "UNAUTHORIZED", "请先登录")
+        val r = api.requestJson(
+            "POST", "/api/books/${Uri.encode(id)}/meta",
+            JSONObject().put("category", category.trim()),
+            token = token
+        )
+        parseBook(r.getJSONObject("book"))
+    }
+
     suspend fun updateCover(id: String, uri: Uri): CloudBook = withContext(Dispatchers.IO) {
         val token = authRepository.token() ?: throw CloudApiException(401, "UNAUTHORIZED", "请先登录")
         val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
@@ -437,6 +442,7 @@ class LibraryRepository(
         id = o.optString("id"),
         title = o.optString("title"),
         author = o.optString("author").takeIf { it.isNotBlank() && it != "null" },
+        category = o.optString("category").takeIf { it.isNotBlank() && it != "null" },
         format = o.optString("format", "TXT"),
         size = o.optLong("size"),
         createdAt = o.optLong("createdAt"),

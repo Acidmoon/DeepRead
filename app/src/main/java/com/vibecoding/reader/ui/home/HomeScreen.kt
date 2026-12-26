@@ -89,6 +89,7 @@ import com.vibecoding.reader.ui.bookshelf.shelfGridColumnCount
 import com.vibecoding.reader.ui.bookshelf.shelfGridSelectGestures
 import com.vibecoding.reader.ui.library.LibraryScreen
 import com.vibecoding.reader.ui.library.LibraryViewModel
+import com.vibecoding.reader.ui.library.CategoryPickerDialog
 import com.vibecoding.reader.ui.profile.ProfileScreen
 import com.vibecoding.reader.ui.update.UpdateHost
 import kotlinx.coroutines.launch
@@ -132,6 +133,7 @@ fun HomeScreen(
     )
     val authState by container.authRepository.state.collectAsStateWithLifecycle()
     val libraryUi by libraryVm.ui.collectAsStateWithLifecycle()
+    val categories by libraryVm.categories.collectAsStateWithLifecycle()
     val homeBackgroundPath by container.backgroundRepository.homePath.collectAsStateWithLifecycle()
     val frostTransparency by container.backgroundRepository.transparency.collectAsStateWithLifecycle()
     val recent by recentVm.recentBooks.collectAsStateWithLifecycle()
@@ -143,6 +145,7 @@ fun HomeScreen(
     val movePick by movePickViewModel.state.collectAsStateWithLifecycle()
     var authVisible by remember { mutableStateOf(false) }
     var authContinuation by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pendingUploadBooks by remember { mutableStateOf<List<Book>?>(null) }
 
     fun requireAuth(action: () -> Unit) {
         if (container.authRepository.state.value.loggedIn) {
@@ -217,8 +220,7 @@ fun HomeScreen(
                         if (result.errors.isNotEmpty()) {
                             snackbar.showSnackbar("部分文件导入失败：${result.errors.first()}")
                         }
-                        pagerState.animateScrollToPage(2)
-                        libraryVm.uploadBooks(books)
+                        pendingUploadBooks = books
                     }
                 }
             }
@@ -275,6 +277,10 @@ fun HomeScreen(
         }
     }
 
+    LaunchedEffect(pendingUploadBooks) {
+        if (pendingUploadBooks != null) libraryVm.refreshCategories()
+    }
+
     LaunchedEffect(pagerState.currentPage) {
         onPageChanged(pagerState.currentPage)
         if (pagerState.currentPage >= 2) {
@@ -325,8 +331,7 @@ fun HomeScreen(
                             scope.launch { snackbar.showSnackbar("合集暂不支持上传到图书馆") }
                         } else {
                             requireAuth {
-                                libraryVm.uploadBooks(uploadable)
-                                scope.launch { pagerState.animateScrollToPage(2) }
+                                pendingUploadBooks = uploadable
                             }
                         }
                     }
@@ -576,6 +581,20 @@ fun HomeScreen(
                 val next = authContinuation
                 authContinuation = null
                 next?.invoke()
+            }
+        )
+    }
+
+    pendingUploadBooks?.let { books ->
+        CategoryPickerDialog(
+            categories = categories,
+            title = if (books.size == 1) "上传《${books[0].title}》" else "上传 ${books.size} 本书",
+            confirmLabel = "上传",
+            onDismiss = { pendingUploadBooks = null },
+            onConfirm = { category ->
+                pendingUploadBooks = null
+                libraryVm.uploadBooks(books, category)
+                scope.launch { pagerState.animateScrollToPage(2) }
             }
         )
     }

@@ -1,6 +1,6 @@
 # DeepRead 通过 GitHub Releases 做应用内更新
 
-当前版本为 **26.12.27.2 / versionCode 19**。版本号固定使用 `YY.MM.DD.N`（年份只写两位，例如 2026 年写 `26`），最后一段表示当天发版序号（例如当天第二次发版为 `26.12.27.2`）。正式更新通过已发布的 GitHub Release（唯一 APK + `update.json`）分发。可用本地 gitignored 的 `key.properties` 签名后构建，再用 `gh` 发布；请勿把密钥提交进 git 或写入仓库 Secrets，除非另行明确要求。
+当前版本为 **26.12.27.3 / versionCode 20**。版本号固定使用 `YY.MM.DD.N`（年份只写两位，例如 2026 年写 `26`），最后一段表示当天发版序号（例如当天第二次发版为 `26.12.27.2`）。正式更新通过已发布的 GitHub Release（唯一 APK + `update.json`）分发。可用本地 gitignored 的 `key.properties` 签名后构建，再用 `gh` 发布；请勿把密钥提交进 git 或写入仓库 Secrets，除非另行明确要求。
 
 ## 和商店渠道的区别
 
@@ -30,10 +30,10 @@
 ```json
 {
   "schemaVersion": "1.0",
-  "versionCode": 19,
-  "versionName": "26.12.27.2",
+  "versionCode": 20,
+  "versionName": "26.12.27.3",
   "minSupportedVersionCode": 8,
-  "apkAssetName": "DeepRead-26.12.27.2.apk",
+  "apkAssetName": "DeepRead-26.12.27.3.apk",
   "sha256": "64 位小写十六进制",
   "bytes": 12345678,
   "releaseNotes": ["更新说明"],
@@ -50,9 +50,9 @@ GitHub 自 2025-06-03 起为资产提供 `digest` 字段，格式为 `sha256:<he
 
 ```bash
 python3 tools/update/generate_update_manifest.py \
-  --apk DeepRead-26.12.27.2.apk \
-  --version-code 19 \
-  --version-name 26.12.27.2 \
+  --apk DeepRead-26.12.27.3.apk \
+  --version-code 20 \
+  --version-name 26.12.27.3 \
   --min-supported-version-code 8 \
   --note "说明" \
   --published-at 2026-11-24T16:00:00+08:00 \
@@ -80,10 +80,10 @@ python3 tools/update/generate_update_manifest.py \
 - `COS_REGION`
 
 同步方式二选一：
-1. **GitHub Actions**：发布正式 Release 后运行 `.github/workflows/sync-release-cdn.yml`（填 `v26.12.27.2` 或 `latest`）；或在运行 `.github/workflows/draft-release.yml` 时勾选 `sync_cdn`。
+1. **GitHub Actions**：发布正式 Release 后运行 `.github/workflows/sync-release-cdn.yml`（填 `v26.12.27.3` 或 `latest`）；或在运行 `.github/workflows/draft-release.yml` 时勾选 `sync_cdn`。
 2. **本地同步脚本**：复制 `cos.local.env.example` 为 `cos.local.env`（已 gitignore），运行：
    ```bash
-   python3 tools/update/publish_cos.py --from-github-release v26.12.27.2
+   python3 tools/update/publish_cos.py --from-github-release v26.12.27.3
    ```
    脚本会先上传 `deepread/releases/DeepRead-<versionName>.apk`（`immutable`，防同名异哈希覆盖）并公网回源核对体积与 SHA-256，确认无误后再上传 CDN 专用 `deepread/update.json`（保留 GitHub Release 上的 `update.json` 不写 CDN `apkUrl`，以兼容旧版客户端升级）。
 

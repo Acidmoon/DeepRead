@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -85,6 +87,7 @@ fun LibraryScreen(
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val localByRemote by viewModel.localByRemote.collectAsStateWithLifecycle()
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
 
     Column(modifier = modifier.fillMaxSize()) {
         Row(
@@ -104,6 +107,27 @@ fun LibraryScreen(
             )
             IconButton(onClick = viewModel::refresh, enabled = !ui.loading) {
                 Icon(Icons.Filled.Refresh, contentDescription = "刷新图书馆")
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = ui.categoryFilter.isEmpty(),
+                onClick = { viewModel.setCategoryFilter("") },
+                label = { Text("全部") }
+            )
+            categories.forEach { category ->
+                FilterChip(
+                    selected = ui.categoryFilter == category,
+                    onClick = { viewModel.setCategoryFilter(category) },
+                    label = { Text(category) }
+                )
             }
         }
 
@@ -462,7 +486,7 @@ private fun CloudBookCard(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    "${book.format} · ${formatSize(book.size)}",
+                    "${book.category?.takeIf { it.isNotBlank() } ?: "未分类"} · ${book.format} · ${formatSize(book.size)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

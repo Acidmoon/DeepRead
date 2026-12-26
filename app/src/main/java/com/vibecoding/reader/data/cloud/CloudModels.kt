@@ -16,6 +16,7 @@ data class CloudBook(
     val id: String,
     val title: String,
     val author: String? = null,
+    val category: String? = null,
     val format: String = "TXT",
     val size: Long = 0L,
     val createdAt: Long = 0L,

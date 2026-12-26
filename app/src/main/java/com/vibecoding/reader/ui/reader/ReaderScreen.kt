@@ -2063,7 +2063,7 @@ private fun PanelSheet(
                                             .background(bg)
                                             .clickable { onTocClick(entry) }
                                             .padding(
-                                                start = (16 + entry.level * 14).dp,
+                                                start = (16 + entry.level.coerceIn(0, 8) * 14).dp,
                                                 end = 16.dp,
                                                 top = 12.dp,
                                                 bottom = 12.dp

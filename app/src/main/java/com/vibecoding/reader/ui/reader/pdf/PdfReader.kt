@@ -112,9 +112,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+
+/** PDF 引擎关闭可能等待正在进行的原生渲染，绝不能阻塞主线程。 */
+private val pdfEngineCloseScope = kotlinx.coroutines.CoroutineScope(
+    kotlinx.coroutines.SupervisorJob() + Dispatchers.IO
+)
 
 @Composable
 fun PdfReader(
@@ -150,7 +156,9 @@ fun PdfReader(
         onDispose {
             val current = engine
             engine = null
-            current?.close()
+            if (current != null) {
+                pdfEngineCloseScope.launch { runCatching { current.close() } }
+            }
         }
     }
 
@@ -1043,6 +1051,7 @@ private const val MAX_BITMAP_PIXELS = 12_000_000L
 private const val MAX_RENDER_ZOOM = 2.5f
 
 private class AndroidPdfEngine(descriptor: ParcelFileDescriptor) : PdfEngine {
+    private val closed = AtomicBoolean(false)
     private var pfd: ParcelFileDescriptor? = descriptor
     private var renderer: PdfRenderer? = null
     private var aspects: FloatArray = floatArrayOf()
@@ -1059,6 +1068,7 @@ private class AndroidPdfEngine(descriptor: ParcelFileDescriptor) : PdfEngine {
     override val pageCount: Int get() = renderer?.pageCount ?: 0
 
     override fun close() {
+        if (!closed.compareAndSet(false, true)) return
         session.close()
         runCatching { renderer?.close() }
         runCatching { pfd?.close() }
@@ -1125,6 +1135,7 @@ private class AndroidPdfEngine(descriptor: ParcelFileDescriptor) : PdfEngine {
 }
 
 private class PdfBoxEngine(private val doc: PDDocument) : PdfEngine {
+    private val closed = AtomicBoolean(false)
     private val renderer = PDFRenderer(doc)
     private val session = RenderSessionGate()
     private val aspects = FloatArray(doc.numberOfPages) { Float.NaN }
@@ -1134,6 +1145,7 @@ private class PdfBoxEngine(private val doc: PDDocument) : PdfEngine {
     override val pageCount: Int get() = doc.numberOfPages
 
     override fun close() {
+        if (!closed.compareAndSet(false, true)) return
         session.close()
         runCatching { doc.close() }
     }

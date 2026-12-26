@@ -31,9 +31,10 @@ import com.vibecoding.reader.domain.model.TocEntry
 import com.vibecoding.reader.domain.reader.BookLoadGuard
 import com.vibecoding.reader.domain.reader.ProgressSaveController
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -183,8 +184,10 @@ class ReaderViewModel(
         _pdfIndexMessage.value = null
         _pdfIndexError.value = null
         val members = _collectionMembers.value
-        val tocs = members.associate { it.id to BookImporter.loadToc(appContext, it.id) }
-        val merged = BookCollection.mergeToc(members, tocs)
+        val merged = withContext(Dispatchers.IO) {
+            val tocs = members.associate { it.id to BookImporter.loadToc(appContext, it.id) }
+            BookCollection.mergeToc(members, tocs)
+        }
         loadFileBook(member, inner, mergedToc = merged)
         if (jumping) {
             _jumpPosition.value = inner
@@ -368,11 +371,9 @@ class ReaderViewModel(
 
     override fun onCleared() {
         if (progressSave.hasUnsaved) {
-            // viewModelScope 即将取消，这里短阻塞确保最后一次进度写入
-            runBlocking {
-                withContext(NonCancellable) {
-                    progressSave.flush()
-                }
+            // 交给 IO 收尾，避免退出阅读页时阻塞主线程造成卡死或 ANR
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                progressSave.flush()
             }
         }
         super.onCleared()

@@ -223,9 +223,14 @@ async function route(request, env) {
     return json(r.data, r.status);
   }
 
+  if (path === '/api/categories' && method === 'GET') {
+    const r = await doJson(env, '/categories/list', {});
+    return json(r.data, r.status);
+  }
   if (path === '/api/books' && method === 'GET') {
     const r = await doJson(env, '/books/list', {
       q: url.searchParams.get('q') || '',
+      category: url.searchParams.get('category') || '',
       limit: url.searchParams.get('limit') || 60,
       offset: url.searchParams.get('offset') || 0,
     });
@@ -269,7 +274,8 @@ async function route(request, env) {
     const r = await doJson(env, '/books/update-meta', {
       token: tokenOf(request),
       id: decodeURIComponent(m[1]),
-      author: body.author || '',
+      author: body.author,
+      category: body.category,
     });
     if (r.status === 200 && r.data.book) r.data.book = decorateBook(r.data.book, origin);
     return json(r.data, r.status);

@@ -97,12 +97,23 @@ class CloudBookDetailViewModel(
     private val _ui = MutableStateFlow(CloudBookDetailUiState())
     val ui: StateFlow<CloudBookDetailUiState> = _ui.asStateFlow()
 
+    private val _categories = MutableStateFlow<List<String>>(emptyList())
+    val categories: StateFlow<List<String>> = _categories.asStateFlow()
+
     val localBook: StateFlow<Book?> = bookRepository.observeBooks()
         .map { list -> list.firstOrNull { it.remoteId == bookId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     init {
+        refreshCategories()
         load()
+    }
+
+    fun refreshCategories() {
+        viewModelScope.launch {
+            runCatching { libraryRepository.listCategories() }
+                .onSuccess { list -> _categories.value = list }
+        }
     }
 
     fun load() {
@@ -156,6 +167,17 @@ class CloudBookDetailViewModel(
         }
     }
 
+    fun updateCategory(category: String) {
+        viewModelScope.launch {
+            runCatching { libraryRepository.updateCategory(bookId, category) }
+                .onSuccess { updated ->
+                    _ui.update { it.copy(book = updated, message = "分类已更新") }
+                    refreshCategories()
+                }
+                .onFailure { e -> _ui.update { it.copy(message = e.message ?: "更新分类失败") } }
+        }
+    }
+
     class Factory(
         private val bookId: String,
         private val libraryRepository: LibraryRepository,
@@ -186,6 +208,7 @@ fun CloudBookDetailScreen(
     )
     val ui by vm.ui.collectAsStateWithLifecycle()
     val localBook by vm.localBook.collectAsStateWithLifecycle()
+    val categories by vm.categories.collectAsStateWithLifecycle()
     val authState by container.authRepository.state.collectAsStateWithLifecycle()
     val homeBg by container.backgroundRepository.homePath.collectAsStateWithLifecycle()
     val frostTransparency by container.backgroundRepository.transparency.collectAsStateWithLifecycle()
@@ -194,6 +217,7 @@ fun CloudBookDetailScreen(
     var pendingDownload by remember { mutableStateOf(false) }
     var editingAuthor by remember { mutableStateOf(false) }
     var authorDraft by remember { mutableStateOf("") }
+    var editingCategory by remember { mutableStateOf(false) }
     var localCoverBusy by remember { mutableStateOf(false) }
 
     val coverPicker = rememberLauncherForActivityResult(
@@ -356,6 +380,36 @@ fun CloudBookDetailScreen(
                                             }
                                         }
                                         DetailRow("上传者", book.ownerNickname?.takeIf { it.isNotBlank() } ?: "未知")
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .then(
+                                                    if (isOwner) {
+                                                        Modifier.clickable { editingCategory = true }
+                                                    } else Modifier
+                                                ),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                "分类",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                book.category?.takeIf { it.isNotBlank() } ?: "未分类",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (isOwner) {
+                                                Icon(
+                                                    Icons.Filled.Edit,
+                                                    contentDescription = "编辑分类",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
                                         DetailRow("格式", book.format)
                                         DetailRow("大小", formatSize(book.size))
                                         if (book.createdAt > 0L) {
@@ -446,6 +500,23 @@ fun CloudBookDetailScreen(
                 }
             }
         )
+    }
+
+    if (editingCategory) {
+        val current = ui.book
+        if (current != null) {
+            CategoryPickerDialog(
+                categories = categories,
+                initial = current.category,
+                title = "修改图书分类",
+                confirmLabel = "保存",
+                onDismiss = { editingCategory = false },
+                onConfirm = { category ->
+                    editingCategory = false
+                    vm.updateCategory(category)
+                }
+            )
+        }
     }
 }
 
