@@ -23,6 +23,18 @@ class BackgroundRepository(private val context: Context) {
     val homePath: StateFlow<String?> = _homePath
     private val _readerPath = MutableStateFlow(validPath(Kind.READER))
     val readerPath: StateFlow<String?> = _readerPath
+    private val _transparency = MutableStateFlow(
+        prefs.getFloat("frost_transparency", 0.65f).coerceIn(0.05f, 0.95f)
+    )
+
+    /** 磨砂透明度：0 更接近实色遮罩，1 更接近清晰背景。 */
+    val transparency: StateFlow<Float> = _transparency
+
+    fun setTransparency(value: Float) {
+        val v = value.coerceIn(0.05f, 0.95f)
+        prefs.edit().putFloat("frost_transparency", v).apply()
+        _transparency.value = v
+    }
 
     private fun validPath(kind: Kind): String? {
         val p = prefs.getString(kind.prefKey, null) ?: return null

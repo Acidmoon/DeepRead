@@ -16,8 +16,8 @@ android {
         applicationId = "com.vibecoding.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "0.2.12"
+        versionCode = 18
+        versionName = "2026.12.27.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // debug 默认关闭自动检查；release 在对应 buildType 里打开。不向包内写入任何令牌。
         buildConfigField("boolean", "UPDATE_CHECKS_ENABLED", "false")

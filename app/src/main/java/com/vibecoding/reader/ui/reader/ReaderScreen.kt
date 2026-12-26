@@ -128,6 +128,7 @@ import com.vibecoding.reader.domain.reader.StatusOverlayVisibility
 import com.vibecoding.reader.domain.search.TextSearch
 import com.vibecoding.reader.ui.common.AppBottomStatusBar
 import com.vibecoding.reader.ui.common.AppBackground
+import com.vibecoding.reader.ui.common.frostSurfaceAlpha
 import com.vibecoding.reader.ui.common.contrastOn
 import com.vibecoding.reader.ui.common.rememberReadingBottomSafeInset
 import com.vibecoding.reader.ui.reader.pdf.PdfReader
@@ -169,7 +170,8 @@ private data class InlineNotice(
 fun ReaderScreen(
     viewModel: ReaderViewModel,
     onBack: () -> Unit,
-    readerBackgroundPath: String? = null
+    readerBackgroundPath: String? = null,
+    readerFrostTransparency: Float = 0.65f
 ) {
     val book by viewModel.book.collectAsStateWithLifecycle()
     val content by viewModel.content.collectAsStateWithLifecycle()
@@ -421,7 +423,7 @@ fun ReaderScreen(
                 AppBackground(
                     path = readerBackgroundPath,
                     modifier = Modifier.matchParentSize(),
-                    scrimAlpha = if (chromeDark) 0.58f else 0.38f,
+                    scrimAlpha = (1f - readerFrostTransparency).coerceIn(0.02f, 0.95f),
                     blurRadius = 16.dp
                 )
             }
@@ -828,7 +830,9 @@ fun ReaderScreen(
         }
 
         val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-        val sheetBg = MaterialTheme.colorScheme.surfaceContainerLow
+        val sheetBg = MaterialTheme.colorScheme.surfaceContainerLow.copy(
+            alpha = frostSurfaceAlpha(readerFrostTransparency)
+        )
         val sheetFg = MaterialTheme.colorScheme.onSurface
         val sheetBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
 

@@ -19,6 +19,8 @@ data class CloudBook(
     val format: String = "TXT",
     val size: Long = 0L,
     val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+    val ownerId: String? = null,
     val ownerNickname: String? = null,
     val hasCover: Boolean = false,
     val coverUrl: String? = null,

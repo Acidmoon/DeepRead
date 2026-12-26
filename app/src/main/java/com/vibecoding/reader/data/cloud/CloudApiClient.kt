@@ -391,6 +391,30 @@ class LibraryRepository(
         api.requestJson("DELETE", "/api/books/${Uri.encode(id)}", token = token)
     }
 
+    suspend fun updateAuthor(id: String, author: String): CloudBook = withContext(Dispatchers.IO) {
+        val token = authRepository.token() ?: throw CloudApiException(401, "UNAUTHORIZED", "请先登录")
+        val r = api.requestJson(
+            "POST", "/api/books/${Uri.encode(id)}/meta",
+            JSONObject().put("author", author.trim()),
+            token = token
+        )
+        parseBook(r.getJSONObject("book"))
+    }
+
+    suspend fun updateCover(id: String, uri: Uri): CloudBook = withContext(Dispatchers.IO) {
+        val token = authRepository.token() ?: throw CloudApiException(401, "UNAUTHORIZED", "请先登录")
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: throw CloudApiException(400, "BAD_IMAGE", "无法读取所选图片")
+        if (bytes.isEmpty()) throw CloudApiException(400, "BAD_IMAGE", "所选图片为空")
+        if (bytes.size > 2 * 1024 * 1024) throw CloudApiException(413, "COVER_TOO_LARGE", "封面图片不能超过 2MB")
+        val mime = context.contentResolver.getType(uri)?.substringBefore(';')?.trim()?.lowercase()
+            ?.takeIf { it in setOf("image/jpeg", "image/png", "image/webp") } ?: "image/jpeg"
+        val r = api.putBytes(
+            "/api/books/${Uri.encode(id)}/cover", bytes, mime, token
+        )
+        parseBook(r.getJSONObject("book"))
+    }
+
     private fun parseBook(o: JSONObject): CloudBook = CloudBook(
         id = o.optString("id"),
         title = o.optString("title"),
@@ -398,6 +422,8 @@ class LibraryRepository(
         format = o.optString("format", "TXT"),
         size = o.optLong("size"),
         createdAt = o.optLong("createdAt"),
+        updatedAt = o.optLong("updatedAt"),
+        ownerId = o.optString("ownerId").takeIf { it.isNotBlank() && it != "null" },
         ownerNickname = o.optString("ownerNickname").takeIf { it.isNotBlank() && it != "null" },
         hasCover = o.optBoolean("hasCover", false),
         coverUrl = o.optString("coverUrl").takeIf { it.isNotBlank() && it != "null" },

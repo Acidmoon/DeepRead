@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +24,12 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+
+/** 全局磨砂透明度（0 更实，1 更清晰），由「我的 → 背景外观」调节。 */
+val LocalFrostTransparency = compositionLocalOf { 0.65f }
+
+fun frostSurfaceAlpha(transparency: Float = 0.65f): Float =
+    (0.45f + (1f - transparency.coerceIn(0f, 1f)) * 0.45f).coerceIn(0.35f, 0.95f)
 
 /**
  * Locally stored frosted-glass background for the home/profile pages and reader.

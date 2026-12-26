@@ -160,8 +160,10 @@ export class LibraryState {
       '/books/list': this.handleBooksList,
       '/books/init': this.handleBooksInit,
       '/books/upload-check': this.handleUploadCheck,
+      '/books/cover-check': this.handleCoverCheck,
       '/books/file-uploaded': this.handleFileUploaded,
       '/books/cover-uploaded': this.handleCoverUploaded,
+      '/books/update-meta': this.handleUpdateMeta,
       '/books/complete': this.handleBookComplete,
       '/books/cover': this.handleBookCover,
       '/books/download': this.handleBookDownload,
@@ -371,7 +373,7 @@ export class LibraryState {
     const offset = Math.max(0, Number(body.offset) || 0);
     const like = `%${escapeLike(q)}%`;
     const rows = this.sql.exec(
-      `SELECT b.id, b.title, b.author, b.format, b.size, b.created_at,
+      `SELECT b.id, b.owner_id, b.title, b.author, b.format, b.size, b.created_at, b.updated_at,
               (b.cover_key IS NOT NULL) AS has_cover, u.nickname AS owner_nickname
        FROM books b LEFT JOIN users u ON u.id = b.owner_id
        WHERE b.status = 'ready' AND (? = '' OR b.title LIKE ? ESCAPE '\\' OR IFNULL(b.author, '') LIKE ? ESCAPE '\\')
@@ -392,6 +394,8 @@ export class LibraryState {
         format: r.format,
         size: Number(r.size),
         createdAt: Number(r.created_at),
+        updatedAt: Number(r.updated_at || 0),
+        ownerId: r.owner_id || null,
         ownerNickname: r.owner_nickname || null,
         hasCover: Number(r.has_cover) === 1,
       })),
@@ -443,6 +447,28 @@ export class LibraryState {
     return json({ ok: true, r2Key: owned.book.r2_key, coverKey: `books/${owned.book.id}/cover` });
   }
 
+  async handleCoverCheck(body) {
+    const user = await this.authUser(body.token);
+    if (!user) return fail(401, '请先登录', 'UNAUTHORIZED');
+    const owned = await this.findOwnedBook(user, body.id);
+    if (owned.error) return owned.error;
+    return json({ ok: true, coverKey: `books/${owned.book.id}/cover` });
+  }
+
+  async handleUpdateMeta(body) {
+    const user = await this.authUser(body.token);
+    if (!user) return fail(401, '请先登录', 'UNAUTHORIZED');
+    const owned = await this.findOwnedBook(user, body.id);
+    if (owned.error) return owned.error;
+    const author = normalizeName(body.author).slice(0, 100);
+    this.sql.exec('UPDATE books SET author = ?, updated_at = ? WHERE id = ?', author || null, Date.now(), owned.book.id);
+    const row = this.sql.exec(
+      `SELECT b.*, u.nickname AS owner_nickname FROM books b LEFT JOIN users u ON u.id = b.owner_id WHERE b.id = ?`,
+      owned.book.id
+    ).toArray()[0];
+    return json({ ok: true, book: this.mapBook(row) });
+  }
+
   async handleFileUploaded(body) {
     const user = await this.authUser(body.token);
     if (!user) return fail(401, '请先登录', 'UNAUTHORIZED');
@@ -461,7 +487,11 @@ export class LibraryState {
     if (owned.error) return owned.error;
     const coverKey = `books/${owned.book.id}/cover`;
     this.sql.exec('UPDATE books SET cover_key = ?, updated_at = ? WHERE id = ?', coverKey, Date.now(), owned.book.id);
-    return json({ ok: true });
+    const row = this.sql.exec(
+      `SELECT b.*, u.nickname AS owner_nickname FROM books b LEFT JOIN users u ON u.id = b.owner_id WHERE b.id = ?`,
+      owned.book.id
+    ).toArray()[0];
+    return json({ ok: true, book: this.mapBook(row) });
   }
 
   async handleBookComplete(body) {
@@ -488,6 +518,8 @@ export class LibraryState {
       format: r.format,
       size: Number(r.size),
       createdAt: Number(r.created_at),
+      updatedAt: Number(r.updated_at || 0),
+      ownerId: r.owner_id || null,
       ownerNickname: r.owner_nickname || null,
       hasCover: !!r.cover_key,
     };

@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,7 +38,10 @@ import com.vibecoding.reader.BuildConfig
 import com.vibecoding.reader.data.cloud.AuthRepository
 import com.vibecoding.reader.data.cloud.BackgroundRepository
 import com.vibecoding.reader.di.AppContainer
+import com.vibecoding.reader.ui.common.LocalFrostTransparency
+import com.vibecoding.reader.ui.common.frostSurfaceAlpha
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @Composable
 fun ProfileScreen(
@@ -49,6 +53,7 @@ fun ProfileScreen(
     val scope = rememberCoroutineScope()
     val homeBg by container.backgroundRepository.homePath.collectAsStateWithLifecycle()
     val readerBg by container.backgroundRepository.readerPath.collectAsStateWithLifecycle()
+    val frostTransparency by container.backgroundRepository.transparency.collectAsStateWithLifecycle()
     var pickingKind by remember { mutableStateOf<BackgroundRepository.Kind?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
 
@@ -162,6 +167,30 @@ fun ProfileScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("磨砂透明度", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                Text(
+                    "${(frostTransparency * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Text(
+                "数值越大，背景越清晰；数值越小，磨砂遮罩越实。首页、阅读页和底部栏共用。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Slider(
+                value = frostTransparency,
+                onValueChange = { container.backgroundRepository.setTransparency(it) },
+                valueRange = 0.05f..0.95f,
+                modifier = Modifier.fillMaxWidth()
+            )
             Spacer(Modifier.height(10.dp))
             BackgroundRow(
                 title = "首页背景",
@@ -219,13 +248,13 @@ private fun BackgroundRow(
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            Text(
+        Text(
                 if (currentPath.isNullOrBlank()) "未设置" else "已设置",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        TextButton(onClick = onPick) { Text("选择图片") }
+        TextButton(onClick = onPick) { Text(if (currentPath.isNullOrBlank()) "选择图片" else "更换图片") }
         if (!currentPath.isNullOrBlank()) {
             TextButton(onClick = onClear) { Text("清除") }
         }
@@ -234,9 +263,10 @@ private fun BackgroundRow(
 
 @Composable
 private fun FrostCard(content: @Composable () -> Unit) {
+    val frostAlpha = frostSurfaceAlpha(LocalFrostTransparency.current)
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = frostAlpha),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
         modifier = Modifier.fillMaxWidth()

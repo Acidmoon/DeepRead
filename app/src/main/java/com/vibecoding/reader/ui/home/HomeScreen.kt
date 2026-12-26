@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +67,8 @@ import com.vibecoding.reader.domain.model.BookFormat
 import com.vibecoding.reader.domain.model.ShelfItem
 import com.vibecoding.reader.ui.auth.AuthDialog
 import com.vibecoding.reader.ui.common.AppBackground
+import com.vibecoding.reader.ui.common.LocalFrostTransparency
+import com.vibecoding.reader.ui.common.frostSurfaceAlpha
 import com.vibecoding.reader.ui.bookshelf.BookCoverActionSheet
 import com.vibecoding.reader.ui.bookshelf.BookshelfImportMimeTypes
 import com.vibecoding.reader.ui.bookshelf.BookshelfScreen
@@ -126,6 +129,7 @@ fun HomeScreen(
     val authState by container.authRepository.state.collectAsStateWithLifecycle()
     val libraryUi by libraryVm.ui.collectAsStateWithLifecycle()
     val homeBackgroundPath by container.backgroundRepository.homePath.collectAsStateWithLifecycle()
+    val frostTransparency by container.backgroundRepository.transparency.collectAsStateWithLifecycle()
     val recent by recentVm.recentBooks.collectAsStateWithLifecycle()
     val recentLoaded by recentVm.isLoaded.collectAsStateWithLifecycle()
     val shelfUi by shelfVm.ui.collectAsStateWithLifecycle()
@@ -273,8 +277,13 @@ fun HomeScreen(
         }
     }
 
+    CompositionLocalProvider(LocalFrostTransparency provides frostTransparency) {
     Box(Modifier.fillMaxSize()) {
-        AppBackground(path = homeBackgroundPath, modifier = Modifier.fillMaxSize())
+        AppBackground(
+            path = homeBackgroundPath,
+            modifier = Modifier.fillMaxSize(),
+            scrimAlpha = (1f - frostTransparency).coerceIn(0.02f, 0.95f)
+        )
         Scaffold(
             containerColor = Color.Transparent,
         topBar = {
@@ -351,7 +360,9 @@ fun HomeScreen(
                 )
             } else {
                 NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                    containerColor = MaterialTheme.colorScheme.surface.copy(
+                        alpha = frostSurfaceAlpha(frostTransparency)
+                    ),
                     tonalElevation = 0.dp
                 ) {
                     NavigationBarItem(
@@ -437,6 +448,7 @@ fun HomeScreen(
                     2 -> LibraryScreen(
                         viewModel = libraryVm,
                         isLoggedIn = authState.loggedIn,
+                        currentUserId = authState.user?.id,
                         onRequireAuth = { action -> requireAuth(action) },
                         onOpenBook = onOpenBook,
                         onPickUpload = { libraryUploadPicker.launch(BookshelfImportMimeTypes) },
@@ -451,6 +463,7 @@ fun HomeScreen(
                 }
             }
         }
+    }
     }
     }
 

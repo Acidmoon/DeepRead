@@ -3,6 +3,7 @@ package com.vibecoding.reader.ui.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import android.net.Uri
 import com.vibecoding.reader.data.cloud.CloudBook
 import com.vibecoding.reader.data.cloud.LibraryRepository
 import com.vibecoding.reader.data.repo.BookRepository
@@ -122,6 +123,38 @@ class LibraryViewModel(
             }
             _ui.update { it.copy(uploading = false, uploadProgress = 0, message = msg) }
             if (ok > 0) load()
+        }
+    }
+
+    fun updateAuthor(bookId: String, author: String) {
+        viewModelScope.launch {
+            runCatching { libraryRepository.updateAuthor(bookId, author) }
+                .onSuccess { updated ->
+                    replaceBook(updated)
+                    _ui.update { it.copy(message = "作者已更新") }
+                }
+                .onFailure { e ->
+                    _ui.update { it.copy(message = e.message ?: "更新作者失败") }
+                }
+        }
+    }
+
+    fun updateCover(bookId: String, uri: Uri) {
+        viewModelScope.launch {
+            runCatching { libraryRepository.updateCover(bookId, uri) }
+                .onSuccess { updated ->
+                    replaceBook(updated)
+                    _ui.update { it.copy(message = "封面已更新") }
+                }
+                .onFailure { e ->
+                    _ui.update { it.copy(message = e.message ?: "更新封面失败") }
+                }
+        }
+    }
+
+    private fun replaceBook(updated: CloudBook) {
+        _ui.update { state ->
+            state.copy(books = state.books.map { if (it.id == updated.id) updated else it })
         }
     }
 

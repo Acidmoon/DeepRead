@@ -51,7 +51,9 @@ async function doJson(env, path, body) {
 function decorateBook(book, origin) {
   return {
     ...book,
-    coverUrl: book && book.hasCover ? `${origin}/api/books/${encodeURIComponent(book.id)}/cover` : null,
+    coverUrl: book && book.hasCover
+      ? `${origin}/api/books/${encodeURIComponent(book.id)}/cover?v=${book.updatedAt || 0}`
+      : null,
     downloadUrl: book ? `${origin}/api/books/${encodeURIComponent(book.id)}/download` : null,
   };
 }
@@ -138,7 +140,7 @@ async function handleUploadFile(request, env, id, token) {
 }
 
 async function handleUploadCover(request, env, id, token) {
-  const check = await doJson(env, '/books/upload-check', { token, id });
+  const check = await doJson(env, '/books/cover-check', { token, id });
   if (check.status !== 200) return json(check.data, check.status);
   const type = (request.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(type)) return fail(400, '封面仅支持 JPG/PNG/WebP', 'INVALID_COVER');
@@ -147,7 +149,8 @@ async function handleUploadCover(request, env, id, token) {
   await env.BUCKET.put(check.data.coverKey, buf, { httpMetadata: { contentType: type } });
   const done = await doJson(env, '/books/cover-uploaded', { token, id });
   if (done.status !== 200) return json(done.data, done.status);
-  return json({ ok: true });
+  const origin = new URL(request.url).origin;
+  return json({ ok: true, book: decorateBook(done.data.book, origin) });
 }
 
 async function handleDownload(request, env, id, token) {
@@ -257,6 +260,17 @@ async function route(request, env) {
   m = path.match(/^\/api\/books\/([^/]+)\/complete$/);
   if (m && method === 'POST') {
     const r = await doJson(env, '/books/complete', { token: tokenOf(request), id: decodeURIComponent(m[1]) });
+    if (r.status === 200 && r.data.book) r.data.book = decorateBook(r.data.book, origin);
+    return json(r.data, r.status);
+  }
+  m = path.match(/^\/api\/books\/([^/]+)\/meta$/);
+  if (m && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const r = await doJson(env, '/books/update-meta', {
+      token: tokenOf(request),
+      id: decodeURIComponent(m[1]),
+      author: body.author || '',
+    });
     if (r.status === 200 && r.data.book) r.data.book = decorateBook(r.data.book, origin);
     return json(r.data, r.status);
   }

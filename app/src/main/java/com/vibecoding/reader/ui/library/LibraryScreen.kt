@@ -1,7 +1,10 @@
 package com.vibecoding.reader.ui.library
 
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.util.LruCache
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,20 +23,26 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,9 +63,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vibecoding.reader.data.cloud.CloudBook
 import com.vibecoding.reader.domain.model.Book
+import com.vibecoding.reader.ui.common.LocalFrostTransparency
+import com.vibecoding.reader.ui.common.frostSurfaceAlpha
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private val cloudCoverCache = LruCache<String, ImageBitmap>(80)
@@ -65,6 +79,7 @@ private val cloudCoverCache = LruCache<String, ImageBitmap>(80)
 fun LibraryScreen(
     viewModel: LibraryViewModel,
     isLoggedIn: Boolean,
+    currentUserId: String? = null,
     onRequireAuth: (() -> Unit) -> Unit,
     onOpenBook: (String) -> Unit,
     onPickUpload: () -> Unit,
@@ -72,6 +87,23 @@ fun LibraryScreen(
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val localByRemote by viewModel.localByRemote.collectAsStateWithLifecycle()
+    var detailBookId by remember { mutableStateOf<String?>(null) }
+    val detailBook = detailBookId?.let { id -> ui.books.firstOrNull { it.id == id } }
+    if (detailBook != null) {
+        CloudBookDetailScreen(
+            book = detailBook,
+            localBook = localByRemote[detailBook.id],
+            isOwner = currentUserId != null && detailBook.ownerId == currentUserId,
+            downloading = ui.downloadingId == detailBook.id,
+            downloadProgress = if (ui.downloadingId == detailBook.id) ui.downloadProgress else 0,
+            onBack = { detailBookId = null },
+            onOpenBook = onOpenBook,
+            onDownload = { onRequireAuth { viewModel.download(detailBook) { } } },
+            onUpdateAuthor = { author -> viewModel.updateAuthor(detailBook.id, author) },
+            onUpdateCover = { uri -> viewModel.updateCover(detailBook.id, uri) }
+        )
+        return
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         Row(
@@ -176,21 +208,193 @@ fun LibraryScreen(
                             downloading = downloading,
                             downloadProgress = if (downloading) ui.downloadProgress else 0,
                             onClick = {
-                                if (!downloading) {
-                                    if (local != null) {
-                                        onOpenBook(local.id)
-                                    } else {
-                                        onRequireAuth {
-                                            viewModel.download(book) { downloaded -> onOpenBook(downloaded.id) }
-                                        }
-                                    }
-                                }
+                                detailBookId = book.id
                             }
                         )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CloudBookDetailScreen(
+    book: CloudBook,
+    localBook: Book?,
+    isOwner: Boolean,
+    downloading: Boolean,
+    downloadProgress: Int,
+    onBack: () -> Unit,
+    onOpenBook: (String) -> Unit,
+    onDownload: () -> Unit,
+    onUpdateAuthor: (String) -> Unit,
+    onUpdateCover: (Uri) -> Unit
+) {
+    var editingAuthor by remember { mutableStateOf(false) }
+    var authorDraft by remember(book.author) { mutableStateOf(book.author.orEmpty()) }
+    val coverPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) onUpdateCover(uri)
+    }
+    val frostAlpha = frostSurfaceAlpha(LocalFrostTransparency.current)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回图书馆")
+            }
+            Text(
+                "图书详情",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = frostAlpha),
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(0.72f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    CloudCoverImage(
+                        url = book.coverUrl,
+                        title = book.title,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Text(
+                    book.title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                DetailRow("作者", book.author?.takeIf { it.isNotBlank() } ?: "未知作者")
+                DetailRow("上传者", book.ownerNickname?.takeIf { it.isNotBlank() } ?: "未知")
+                DetailRow("格式", book.format)
+                DetailRow("大小", formatSize(book.size))
+                if (book.createdAt > 0L) {
+                    DetailRow(
+                        "上传时间",
+                        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(book.createdAt))
+                    )
+                }
+            }
+        }
+
+        if (localBook != null) {
+            Button(
+                onClick = { onOpenBook(localBook.id) },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("打开阅读") }
+        } else {
+            Button(
+                onClick = onDownload,
+                enabled = !downloading,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (downloading) "下载中 $downloadProgress%" else "下载到书架")
+            }
+            if (downloading) {
+                LinearProgressIndicator(
+                    progress = { downloadProgress / 100f },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        if (isOwner) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = frostAlpha),
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("上传者管理", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "只有上传者本人可以修改作者和封面",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(onClick = {
+                            authorDraft = book.author.orEmpty()
+                            editingAuthor = true
+                        }) { Text("编辑作者") }
+                        OutlinedButton(onClick = { coverPicker.launch(arrayOf("image/*")) }) {
+                            Text("更换封面")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (editingAuthor) {
+        AlertDialog(
+            onDismissRequest = { editingAuthor = false },
+            title = { Text("修改作者") },
+            text = {
+                OutlinedTextField(
+                    value = authorDraft,
+                    onValueChange = { authorDraft = it },
+                    label = { Text("作者") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    editingAuthor = false
+                    onUpdateAuthor(authorDraft.trim())
+                }) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingAuthor = false }) { Text("取消") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(value, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -202,9 +406,10 @@ private fun CloudBookCard(
     downloadProgress: Int,
     onClick: () -> Unit
 ) {
+    val frostAlpha = frostSurfaceAlpha(LocalFrostTransparency.current)
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = frostAlpha),
         shadowElevation = 0.dp,
         tonalElevation = 0.dp,
         modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick)

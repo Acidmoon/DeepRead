@@ -136,6 +136,7 @@ fun BookshelfScreen(
     onBackFromFolder: (() -> Unit)? = null,
     rootFolders: List<BookFolder> = emptyList(),
     embeddedInHome: Boolean = false,
+    transparentBackground: Boolean = false,
     movePickViewModel: ShelfMovePickViewModel,
     onDragSelectActive: (Boolean) -> Unit = {},
     onShowMessage: ((String) -> Unit)? = null
@@ -261,6 +262,11 @@ fun BookshelfScreen(
     }
 
     Scaffold(
+        containerColor = if (embeddedInHome || transparentBackground) {
+            Color.Transparent
+        } else {
+            MaterialTheme.colorScheme.background
+        },
         contentWindowInsets = if (embeddedInHome) {
             WindowInsets(0, 0, 0, 0)
         } else {

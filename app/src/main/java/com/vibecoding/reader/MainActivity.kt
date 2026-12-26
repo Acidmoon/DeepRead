@@ -46,6 +46,7 @@ import com.vibecoding.reader.domain.reader.ExternalOpenIntent
 import com.vibecoding.reader.ui.bookshelf.BookshelfScreen
 import com.vibecoding.reader.ui.bookshelf.BookshelfViewModel
 import com.vibecoding.reader.ui.bookshelf.ShelfMovePickViewModel
+import com.vibecoding.reader.ui.common.AppBackground
 import com.vibecoding.reader.ui.common.SystemStatusBarVisibility
 import com.vibecoding.reader.ui.common.applySystemStatusBarVisibility
 import com.vibecoding.reader.ui.home.HomeScreen
@@ -167,17 +168,27 @@ private fun ReaderNavHost(
                         folderId = folderId
                     )
                 )
-                BookshelfScreen(
-                    viewModel = vm,
-                    onOpenBook = { id ->
-                        navController.navigate("reader/$id") { launchSingleTop = true }
-                    },
-                    onOpenFolder = { },
-                    onBackFromFolder = { navController.popBackStack() },
-                    rootFolders = folders,
-                    embeddedInHome = false,
-                    movePickViewModel = movePickViewModel
-                )
+                val homeBg by container.backgroundRepository.homePath.collectAsStateWithLifecycle()
+                val frostTransparency by container.backgroundRepository.transparency.collectAsStateWithLifecycle()
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AppBackground(
+                        path = homeBg,
+                        modifier = Modifier.fillMaxSize(),
+                        scrimAlpha = (1f - frostTransparency).coerceIn(0.02f, 0.95f)
+                    )
+                    BookshelfScreen(
+                        viewModel = vm,
+                        onOpenBook = { id ->
+                            navController.navigate("reader/$id") { launchSingleTop = true }
+                        },
+                        onOpenFolder = { },
+                        onBackFromFolder = { navController.popBackStack() },
+                        rootFolders = folders,
+                        embeddedInHome = false,
+                        transparentBackground = true,
+                        movePickViewModel = movePickViewModel
+                    )
+                }
             }
             composable(
                 route = "reader/{bookId}",
@@ -199,6 +210,8 @@ private fun ReaderNavHost(
                     viewModel = vm,
                     onBack = { navController.popBackStack() },
                     readerBackgroundPath = container.backgroundRepository.readerPath
+                        .collectAsStateWithLifecycle().value,
+                    readerFrostTransparency = container.backgroundRepository.transparency
                         .collectAsStateWithLifecycle().value
                 )
             }
