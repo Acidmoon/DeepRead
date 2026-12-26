@@ -128,11 +128,25 @@ fun ProfileScreen(
                     }) { Text("退出") }
                 }
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    "阅读进度会在登录后自动同步",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "阅读进度会在登录后自动同步",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = {
+                        scope.launch {
+                            runCatching { container.progressSync.pullAndApply() }
+                                .onSuccess { message = "阅读进度已同步" }
+                                .onFailure { message = it.message ?: "同步失败" }
+                        }
+                    }) { Text("立即同步") }
+                }
             }
         }
 

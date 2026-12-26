@@ -277,6 +277,11 @@ async function route(request, env) {
   m = path.match(/^\/api\/books\/([^/]+)\/download$/);
   if (m) return handleDownload(request, env, decodeURIComponent(m[1]), tokenOf(request));
   m = path.match(/^\/api\/books\/([^/]+)$/);
+  if (m && method === 'GET') {
+    const r = await doJson(env, '/books/get', { id: decodeURIComponent(m[1]) });
+    if (r.status === 200 && r.data.book) r.data.book = decorateBook(r.data.book, origin);
+    return json(r.data, r.status);
+  }
   if (m && method === 'DELETE') {
     const r = await doJson(env, '/books/delete', { token: tokenOf(request), id: decodeURIComponent(m[1]) });
     if (r.status === 200) {

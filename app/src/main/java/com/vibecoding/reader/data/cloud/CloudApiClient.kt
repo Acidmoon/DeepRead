@@ -303,6 +303,11 @@ class LibraryRepository(
         (0 until arr.length()).map { parseBook(arr.getJSONObject(it)) }
     }
 
+    suspend fun getBook(id: String): CloudBook = withContext(Dispatchers.IO) {
+        val r = api.requestJson("GET", "/api/books/${Uri.encode(id)}")
+        parseBook(r.getJSONObject("book"))
+    }
+
     suspend fun uploadBook(book: Book, onProgress: ((Int) -> Unit)? = null): CloudBook =
         withContext(Dispatchers.IO) {
             val token = authRepository.token()
@@ -348,7 +353,20 @@ class LibraryRepository(
                 )
                 val cloud = parseBook(done.getJSONObject("book"))
                 if (book.remoteId != id) {
-                    bookRepository.upsert(book.copy(remoteId = id))
+                    val linked = book.copy(remoteId = id)
+                    bookRepository.upsert(linked)
+                    if (linked.lastPosition.isNotBlank()) {
+                        runCatching {
+                            api.requestJson(
+                                "PUT", "/api/progress",
+                                JSONObject()
+                                    .put("bookKey", "cloud:$id")
+                                    .put("position", linked.lastPosition)
+                                    .put("progress", linked.progressPercent.toDouble().coerceIn(0.0, 1.0)),
+                                token = token
+                            )
+                        }
+                    }
                 }
                 onProgress?.invoke(100)
                 cloud

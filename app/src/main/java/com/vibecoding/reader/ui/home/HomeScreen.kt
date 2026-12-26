@@ -100,10 +100,13 @@ fun HomeScreen(
     rootFolders: List<BookFolder>,
     onOpenBook: (String) -> Unit,
     onOpenFolder: (String) -> Unit,
-    movePickViewModel: ShelfMovePickViewModel
+    onOpenCloudBook: (String) -> Unit,
+    movePickViewModel: ShelfMovePickViewModel,
+    initialPage: Int = 0,
+    onPageChanged: (Int) -> Unit = {}
 ) {
     val tabs = listOf("最近阅读", "我的书架", "图书馆", "我的")
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
+    val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { tabs.size })
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
@@ -123,7 +126,8 @@ fun HomeScreen(
     val libraryVm: LibraryViewModel = viewModel(
         factory = LibraryViewModel.Factory(
             libraryRepository = container.libraryRepository,
-            bookRepository = container.bookRepository
+            bookRepository = container.bookRepository,
+            progressSync = container.progressSync
         )
     )
     val authState by container.authRepository.state.collectAsStateWithLifecycle()
@@ -272,6 +276,7 @@ fun HomeScreen(
     }
 
     LaunchedEffect(pagerState.currentPage) {
+        onPageChanged(pagerState.currentPage)
         if (pagerState.currentPage >= 2) {
             exitAllSelection()
         }
@@ -448,9 +453,7 @@ fun HomeScreen(
                     2 -> LibraryScreen(
                         viewModel = libraryVm,
                         isLoggedIn = authState.loggedIn,
-                        currentUserId = authState.user?.id,
-                        onRequireAuth = { action -> requireAuth(action) },
-                        onOpenBook = onOpenBook,
+                        onOpenCloudBook = onOpenCloudBook,
                         onPickUpload = { libraryUploadPicker.launch(BookshelfImportMimeTypes) },
                         modifier = Modifier.fillMaxSize()
                     )

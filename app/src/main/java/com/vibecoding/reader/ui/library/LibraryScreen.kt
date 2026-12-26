@@ -79,31 +79,12 @@ private val cloudCoverCache = LruCache<String, ImageBitmap>(80)
 fun LibraryScreen(
     viewModel: LibraryViewModel,
     isLoggedIn: Boolean,
-    currentUserId: String? = null,
-    onRequireAuth: (() -> Unit) -> Unit,
-    onOpenBook: (String) -> Unit,
+    onOpenCloudBook: (String) -> Unit,
     onPickUpload: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val localByRemote by viewModel.localByRemote.collectAsStateWithLifecycle()
-    var detailBookId by remember { mutableStateOf<String?>(null) }
-    val detailBook = detailBookId?.let { id -> ui.books.firstOrNull { it.id == id } }
-    if (detailBook != null) {
-        CloudBookDetailScreen(
-            book = detailBook,
-            localBook = localByRemote[detailBook.id],
-            isOwner = currentUserId != null && detailBook.ownerId == currentUserId,
-            downloading = ui.downloadingId == detailBook.id,
-            downloadProgress = if (ui.downloadingId == detailBook.id) ui.downloadProgress else 0,
-            onBack = { detailBookId = null },
-            onOpenBook = onOpenBook,
-            onDownload = { onRequireAuth { viewModel.download(detailBook) { } } },
-            onUpdateAuthor = { author -> viewModel.updateAuthor(detailBook.id, author) },
-            onUpdateCover = { uri -> viewModel.updateCover(detailBook.id, uri) }
-        )
-        return
-    }
 
     Column(modifier = modifier.fillMaxSize()) {
         Row(
@@ -208,7 +189,7 @@ fun LibraryScreen(
                             downloading = downloading,
                             downloadProgress = if (downloading) ui.downloadProgress else 0,
                             onClick = {
-                                detailBookId = book.id
+                                onOpenCloudBook(book.id)
                             }
                         )
                     }
@@ -491,7 +472,7 @@ private fun CloudBookCard(
 }
 
 @Composable
-private fun CloudCoverImage(url: String?, title: String, modifier: Modifier = Modifier) {
+internal fun CloudCoverImage(url: String?, title: String, modifier: Modifier = Modifier) {
     var bitmap by remember(url) { mutableStateOf(url?.let { cloudCoverCache.get(it) }) }
     LaunchedEffect(url) {
         if (url.isNullOrBlank()) {
@@ -531,7 +512,7 @@ private fun CloudCoverImage(url: String?, title: String, modifier: Modifier = Mo
     }
 }
 
-private fun formatSize(bytes: Long): String {
+internal fun formatSize(bytes: Long): String {
     if (bytes <= 0) return "未知大小"
     val mb = bytes / (1024.0 * 1024.0)
     if (mb >= 1.0) return "${(mb * 10).roundToInt() / 10.0} MB"

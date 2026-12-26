@@ -158,6 +158,7 @@ export class LibraryState {
       '/logout': this.handleLogout,
       '/reset': this.handleReset,
       '/books/list': this.handleBooksList,
+      '/books/get': this.handleBookGet,
       '/books/init': this.handleBooksInit,
       '/books/upload-check': this.handleUploadCheck,
       '/books/cover-check': this.handleCoverCheck,
@@ -429,6 +430,17 @@ export class LibraryState {
       `books/${id}/file`, now, now
     );
     return json({ ok: true, id });
+  }
+
+  async handleBookGet(body) {
+    const row = this.sql.exec(
+      `SELECT b.*, u.nickname AS owner_nickname
+       FROM books b LEFT JOIN users u ON u.id = b.owner_id
+       WHERE b.id = ? AND b.status = 'ready'`,
+      String(body.id || '')
+    ).toArray()[0];
+    if (!row) return fail(404, '图书不存在', 'BOOK_NOT_FOUND');
+    return json({ ok: true, book: this.mapBook(row) });
   }
 
   async findOwnedBook(user, id) {

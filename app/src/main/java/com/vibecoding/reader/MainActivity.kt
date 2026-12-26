@@ -26,8 +26,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +52,7 @@ import com.vibecoding.reader.ui.common.AppBackground
 import com.vibecoding.reader.ui.common.SystemStatusBarVisibility
 import com.vibecoding.reader.ui.common.applySystemStatusBarVisibility
 import com.vibecoding.reader.ui.home.HomeScreen
+import com.vibecoding.reader.ui.library.CloudBookDetailScreen
 import com.vibecoding.reader.ui.reader.ReaderScreen
 import com.vibecoding.reader.ui.reader.ReaderViewModel
 import com.vibecoding.reader.ui.theme.ReaderTheme
@@ -119,6 +122,7 @@ private fun ReaderNavHost(
     val pendingUri by container.externalOpen.pendingUri.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var openingExternal by remember { mutableStateOf(false) }
+    var homePage by rememberSaveable { mutableIntStateOf(0) }
 
     LaunchedEffect(pendingUri) {
         val uri = pendingUri ?: return@LaunchedEffect
@@ -150,7 +154,12 @@ private fun ReaderNavHost(
                         navController.navigate("reader/$id") { launchSingleTop = true }
                     },
                     onOpenFolder = { id -> navController.navigate("folder/$id") },
-                    movePickViewModel = movePickViewModel
+                    onOpenCloudBook = { id ->
+                        navController.navigate("cloud-book/$id") { launchSingleTop = true }
+                    },
+                    movePickViewModel = movePickViewModel,
+                    initialPage = homePage,
+                    onPageChanged = { homePage = it }
                 )
             }
             composable(
@@ -189,6 +198,20 @@ private fun ReaderNavHost(
                         movePickViewModel = movePickViewModel
                     )
                 }
+            }
+            composable(
+                route = "cloud-book/{bookId}",
+                arguments = listOf(navArgument("bookId") { type = NavType.StringType })
+            ) { entry ->
+                val bookId = entry.arguments?.getString("bookId") ?: return@composable
+                CloudBookDetailScreen(
+                    container = container,
+                    bookId = bookId,
+                    onBack = { navController.popBackStack() },
+                    onOpenBook = { id ->
+                        navController.navigate("reader/$id") { launchSingleTop = true }
+                    }
+                )
             }
             composable(
                 route = "reader/{bookId}",

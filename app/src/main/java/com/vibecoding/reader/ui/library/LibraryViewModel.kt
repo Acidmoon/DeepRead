@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import android.net.Uri
 import com.vibecoding.reader.data.cloud.CloudBook
 import com.vibecoding.reader.data.cloud.LibraryRepository
+import com.vibecoding.reader.data.cloud.ProgressSyncManager
 import com.vibecoding.reader.data.repo.BookRepository
 import com.vibecoding.reader.domain.model.Book
 import kotlinx.coroutines.Job
@@ -34,7 +35,8 @@ data class LibraryUiState(
 
 class LibraryViewModel(
     private val libraryRepository: LibraryRepository,
-    bookRepository: BookRepository
+    bookRepository: BookRepository,
+    private val progressSync: ProgressSyncManager? = null
 ) : ViewModel() {
 
     private val _ui = MutableStateFlow(LibraryUiState())
@@ -93,6 +95,7 @@ class LibraryViewModel(
                     _ui.update { it.copy(downloadProgress = percent) }
                 }
             }.onSuccess { book ->
+                runCatching { progressSync?.pullAndApply() }
                 _ui.update { it.copy(downloadingId = null, downloadProgress = 0, message = "已下载《${cloud.title}》到书架") }
                 onDownloaded(book)
             }.onFailure { e ->
@@ -160,10 +163,11 @@ class LibraryViewModel(
 
     class Factory(
         private val libraryRepository: LibraryRepository,
-        private val bookRepository: BookRepository
+        private val bookRepository: BookRepository,
+        private val progressSync: ProgressSyncManager? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            LibraryViewModel(libraryRepository, bookRepository) as T
+            LibraryViewModel(libraryRepository, bookRepository, progressSync) as T
     }
 }

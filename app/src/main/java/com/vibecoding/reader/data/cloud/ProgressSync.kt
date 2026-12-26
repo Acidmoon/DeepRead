@@ -55,20 +55,48 @@ class ProgressSyncManager(
         val token = authRepository.token() ?: return@withContext
         val response = api.requestJson("GET", "/api/progress", token = token)
         val items = response.optJSONArray("items") ?: return@withContext
-        if (items.length() == 0) return@withContext
+        val remoteByKey = buildMap {
+            for (i in 0 until items.length()) {
+                val item = items.optJSONObject(i) ?: continue
+                val key = item.optString("bookKey")
+                if (key.isNotBlank()) {
+                    put(
+                        key,
+                        Triple(
+                            item.optString("position"),
+                            item.optDouble("progress", 0.0).toFloat(),
+                            item.optLong("updatedAt")
+                        )
+                    )
+                }
+            }
+        }
         val books = bookRepository.getAllBooksOnce()
-        val byKey = books.groupBy { localBookKey(it) }
-        for (i in 0 until items.length()) {
-            val item = items.optJSONObject(i) ?: continue
-            val key = item.optString("bookKey")
-            val position = item.optString("position")
-            val progress = item.optDouble("progress", 0.0).toFloat()
-            val updatedAt = item.optLong("updatedAt")
-            if (position.isBlank()) continue
-            for (book in byKey[key].orEmpty()) {
+        for (book in books) {
+            val key = localBookKey(book)
+            val remote = remoteByKey[key]
+            val localHasProgress = book.lastPosition.isNotBlank()
+            if (remote != null && remote.first.isNotBlank()) {
                 val untouched = book.lastPosition.isBlank() && book.progressPercent <= 0f
-                if (updatedAt > book.updatedAt || untouched) {
-                    bookRepository.applyRemoteProgress(book.id, position, progress, updatedAt)
+                if (remote.third > book.updatedAt || untouched) {
+                    bookRepository.applyRemoteProgress(book.id, remote.first, remote.second, remote.third)
+                    continue
+                }
+            }
+            // 本地进度较新（或云端还没有这条记录）时，把本地进度补传到云端
+            if (localHasProgress) {
+                val remoteTime = remote?.third ?: 0L
+                if (book.updatedAt >= remoteTime) {
+                    runCatching {
+                        api.requestJson(
+                            "PUT", "/api/progress",
+                            JSONObject()
+                                .put("bookKey", key)
+                                .put("position", book.lastPosition)
+                                .put("progress", book.progressPercent.toDouble().coerceIn(0.0, 1.0)),
+                            token = token
+                        )
+                    }
                 }
             }
         }
