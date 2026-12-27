@@ -121,7 +121,7 @@ fun TextReader(
     val length = if (totalLength > 0) totalLength else source.totalLength
 
     if (settings.pageTurnMode == PageTurnMode.VERTICAL) {
-        VerticalScrollReader(
+        SeamlessVerticalScrollReader(
             source = source,
             totalLength = length,
             toc = toc,
@@ -160,7 +160,7 @@ private fun memoryWindow(source: TextSource): WindowedText? {
     return WindowedText(full, 0, full.length, source.totalLength)
 }
 
-private suspend fun loadChapterWindow(
+internal suspend fun loadChapterWindow(
     source: TextSource,
     chapters: List<ChapterRange>,
     index: Int
@@ -179,7 +179,7 @@ private suspend fun loadChapterWindow(
 }
 
 @Composable
-private fun rememberAlignedChapters(
+internal fun rememberAlignedChapters(
     source: TextSource,
     totalLength: Int,
     toc: List<TocEntry>
@@ -277,6 +277,18 @@ private fun PagedTextReader(
     var boundaryHint by remember { mutableStateOf<String?>(null) }
     var boundaryHintSeq by remember { mutableIntStateOf(0) }
     var chapterLoadJob by remember { mutableStateOf<Job?>(null) }
+    var preloadJob by remember { mutableStateOf<Job?>(null) }
+    val pageCache = remember(
+        source,
+        chapters,
+        viewport.width,
+        viewport.height,
+        settings.fontSizeSp,
+        settings.lineSpacingMultiplier,
+        settings.horizontalPaddingDp,
+        settings.verticalPaddingDp,
+        bottomSafeInset
+    ) { mutableMapOf<Int, List<TextPageBreak>>() }
     var dragAccum by remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
 
@@ -293,17 +305,15 @@ private fun PagedTextReader(
     fun contentHeight(): Int =
         (viewport.height - vPadPx * 2 - footerPx - bottomSafePx).coerceAtLeast(1)
 
-    suspend fun buildPages(index: Int): List<TextPageBreak> {
+    suspend fun paginateWindow(win: WindowedText, index: Int): List<TextPageBreak> {
         val ch = chapters.getOrNull(index) ?: return emptyList()
-        val loaded = loadChapterWindow(source, chapters, index)
-        window = loaded
         val w = contentWidth()
         val h = contentHeight()
         val lineSpacing = settings.lineSpacingMultiplier
         return withContext(Dispatchers.Default) {
             val localPaint = TextPaginator.createPaint(fontPx)
             TextPaginator.paginateChapterWindow(
-                window = loaded,
+                window = win,
                 chapterStart = ch.start,
                 chapterEnd = ch.end,
                 widthPx = w,
@@ -311,6 +321,34 @@ private fun PagedTextReader(
                 paint = localPaint,
                 lineSpacingMultiplier = lineSpacing
             )
+        }
+    }
+
+    suspend fun buildPages(index: Int): List<TextPageBreak> {
+        val ch = chapters.getOrNull(index) ?: return emptyList()
+        pageCache[index]?.let { cached ->
+            if (window.contains(ch.start, ch.end)) return cached
+            val loaded = loadChapterWindow(source, chapters, index)
+            window = loaded
+            return cached
+        }
+        val loaded = loadChapterWindow(source, chapters, index)
+        window = loaded
+        val result = paginateWindow(loaded, index)
+        pageCache[index] = result
+        return result
+    }
+
+    fun preloadAround(index: Int, win: WindowedText) {
+        preloadJob?.cancel()
+        preloadJob = scope.launch {
+            for (target in listOf(index - 1, index + 1)) {
+                if (target !in chapters.indices || pageCache.containsKey(target)) continue
+                val ch = chapters[target]
+                if (!win.contains(ch.start, ch.end)) continue
+                val result = paginateWindow(win, target)
+                if (!pageCache.containsKey(target)) pageCache[target] = result
+            }
         }
     }
 
@@ -327,6 +365,28 @@ private fun PagedTextReader(
     }
 
     fun switchChapter(targetChapter: Int, jumpToLastPage: Boolean) {
+        val targetCh = chapters.getOrNull(targetChapter) ?: return
+        val cached = pageCache[targetChapter]
+        if (cached != null && window.contains(targetCh.start, targetCh.end)) {
+            chapterLoadJob?.cancel()
+            preloadJob?.cancel()
+            chapterIndex = targetChapter
+            pages = cached
+            pageIndex = if (jumpToLastPage) {
+                (cached.size - 1).coerceAtLeast(0)
+            } else {
+                0
+            }
+            paginating = false
+            chapterLoadJob = scope.launch {
+                val loaded = loadChapterWindow(source, chapters, targetChapter)
+                if (chapterIndex == targetChapter) {
+                    window = loaded
+                    preloadAround(targetChapter, loaded)
+                }
+            }
+            return
+        }
         chapterLoadJob?.cancel()
         chapterLoadJob = scope.launch {
             paginating = true
@@ -343,6 +403,7 @@ private fun PagedTextReader(
                 } else {
                     0
                 }
+                preloadAround(targetChapter, window)
             } finally {
                 hintJob.cancel()
                 showChapterLoadingHint = false
@@ -364,6 +425,7 @@ private fun PagedTextReader(
         bottomSafeInset
     ) {
         chapterLoadJob?.cancel()
+        preloadJob?.cancel()
         if (viewport.width <= 0 || viewport.height <= 0 || totalLength <= 0) {
             pages = emptyList()
             paginating = false
@@ -379,6 +441,7 @@ private fun PagedTextReader(
         pages = result
         pageIndex = TextPaginator.pageIndexForOffset(result, offset)
         paginating = false
+        preloadAround(chIdx, window)
     }
 
     LaunchedEffect(jumpPosition) {
@@ -386,6 +449,7 @@ private fun PagedTextReader(
         val offset = (ReaderPosition.parse(jump) as? ReaderPosition.CharOffset)?.offset
         if (offset != null && viewport.width > 0 && totalLength > 0) {
             chapterLoadJob?.cancel()
+            preloadJob?.cancel()
             paginating = true
             val chIdx = TextPaginator.chapterIndexForOffset(chapters, offset)
             chapterIndex = chIdx
@@ -393,6 +457,7 @@ private fun PagedTextReader(
             pages = result
             pageIndex = TextPaginator.pageIndexForOffset(result, offset)
             paginating = false
+            preloadAround(chIdx, window)
         }
         onJumpConsumed()
     }
