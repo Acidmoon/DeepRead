@@ -85,7 +85,9 @@
 ## 修复后核对
 
 - [x] `./gradlew testDebugUnitTest :app:lintDebug` 通过（2026-12-29，BUILD SUCCESSFUL）
-- [ ] 发版 `26.12.29.2`（versionCode 23）并同步 COS/CDN
+- [x] 发版 `26.12.29.2`（versionCode 23）并同步 COS/CDN
+  （GitHub Release + COS：APK 8,774,102 字节，sha256 `604b4956…f75173`；CDN 刷新 TaskId `652641234162077788`；
+  4 个 CDN 节点校验 update.json 版本号/体积/哈希一致，节点回源 APK 哈希一致）
 
 ## 落地记录（2026-12-29）
 
