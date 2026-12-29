@@ -68,9 +68,13 @@ fun EbookImageView(
     path: String,
     alt: String,
     textColor: Color,
+    paperColor: Color,
     modifier: Modifier = Modifier,
     maxHeightDp: Int = 520
 ) {
+    val secondary = ReaderPalette.secondary(textColor, paperColor)
+    val tertiary = ReaderPalette.tertiary(textColor, paperColor)
+    val placeholderBg = ReaderPalette.blend(textColor, paperColor, 0.08f)
     val density = LocalDensity.current
     val maxHpx = with(density) { maxHeightDp.dp.roundToPx() }
     var retryKey by remember(path, maxHpx) { mutableIntStateOf(0) }
@@ -155,7 +159,7 @@ fun EbookImageView(
                         .fillMaxWidth()
                         .height(120.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(textColor.copy(alpha = 0.08f))
+                        .background(placeholderBg)
                         .clickable { retryKey++ },
                     contentAlignment = Alignment.Center
                 ) {
@@ -166,14 +170,14 @@ fun EbookImageView(
                         Icon(
                             imageVector = Icons.Outlined.BrokenImage,
                             contentDescription = null,
-                            tint = textColor.copy(alpha = 0.55f),
+                            tint = secondary,
                             modifier = Modifier.size(28.dp)
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
                             text = "图片加载失败，点击重试",
-                            color = textColor.copy(alpha = 0.72f),
-                            fontSize = 13.sp
+                            color = secondary,
+                            fontSize = 12.sp
                         )
                     }
                 }
@@ -183,7 +187,7 @@ fun EbookImageView(
             Spacer(Modifier.height(6.dp))
             Text(
                 text = alt,
-                color = textColor.copy(alpha = 0.68f),
+                color = tertiary,
                 fontSize = 12.sp
             )
         }
@@ -286,7 +290,7 @@ private fun EbookImageLightboxDialog(
                 Text(
                     text = alt,
                     color = Color.White.copy(alpha = 0.88f),
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()

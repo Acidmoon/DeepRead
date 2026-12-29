@@ -467,7 +467,7 @@ class ReaderViewModel(
                 _pdfIndexMessage.value = null
                 _pdfIndexError.value = null
             }.onFailure {
-                val err = "暂无法搜索：需要文字层，加密文档请先解锁（不做 OCR）"
+                val err = if (password == null) "请先解锁文档" else "该文档没有文字层"
                 _pdfPageTexts.value = null
                 _pdfIndexMessage.value = err
                 _pdfIndexError.value = err

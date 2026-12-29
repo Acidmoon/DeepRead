@@ -75,9 +75,11 @@ private sealed interface VerticalItem {
 
     data class BlockItem(
         val chapterIndex: Int,
-        val block: TextBlock
+        val block: TextBlock,
+        val paragraphIndex: Int = 0,
+        val text: String = block.content
     ) : VerticalItem {
-        override val key: String = "block-$chapterIndex-${block.startOffset}"
+        override val key: String = "block-$chapterIndex-${block.startOffset}-$paragraphIndex"
         override val offset: Int = block.startOffset
     }
 }
@@ -126,11 +128,34 @@ internal fun SeamlessVerticalScrollReader(
         }
     }
     val bodyFamily = rememberReaderFontFamily(settings.fontFamilyId, sample = loadedText)
+    val sidePad = rememberReaderSidePadding(settings.horizontalPaddingDp, settings.fontSizeSp)
+    val trackingEm = ReaderFont.fromId(settings.fontFamilyId).trackingEm()
+    val lineSpacing = settings.lineSpacingMultiplier.coerceIn(1.35f, 2.2f)
+    val paragraphGap = with(density) { (settings.fontSizeSp * ReaderMeasure.PARAGRAPH_GAP_EM).sp.toDp() }
+    val secondaryColor = ReaderPalette.secondary(
+        Color(settings.textColor),
+        Color(settings.backgroundColor)
+    )
     val items = remember(sections) {
         buildList {
             sections.forEach { chapter ->
                 add(VerticalItem.Header(chapter))
-                chapter.blocks.forEach { block -> add(VerticalItem.BlockItem(chapter.index, block)) }
+                chapter.blocks.forEach { block ->
+                    var paragraphIndex = 0
+                    block.content.split('\n').forEach { raw ->
+                        val paragraph = raw.trimEnd('\r')
+                        if (paragraph.isNotBlank()) {
+                            add(
+                                VerticalItem.BlockItem(
+                                    chapterIndex = chapter.index,
+                                    block = block,
+                                    paragraphIndex = paragraphIndex++,
+                                    text = paragraph
+                                )
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -272,7 +297,7 @@ internal fun SeamlessVerticalScrollReader(
         autoActive,
         settings.autoScrollLinesPerSec,
         settings.fontSizeSp,
-        settings.lineSpacingMultiplier
+        lineSpacing
     ) {
         if (!autoActive) return@LaunchedEffect
         val frameMs = 16L
@@ -291,7 +316,7 @@ internal fun SeamlessVerticalScrollReader(
             }
             val px = AutoPageTurn.scrollPxPerFrame(
                 fontSizeSp = settings.fontSizeSp,
-                lineSpacing = settings.lineSpacingMultiplier,
+                lineSpacing = lineSpacing,
                 density = density.density,
                 linesPerSec = settings.autoScrollLinesPerSec,
                 frameMs = frameMs
@@ -325,8 +350,8 @@ internal fun SeamlessVerticalScrollReader(
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(
-                    start = settings.horizontalPaddingDp.dp,
-                    end = settings.horizontalPaddingDp.dp,
+                    start = sidePad,
+                    end = sidePad,
                     top = settings.verticalPaddingDp.dp,
                     bottom = bottomSafeInset + 24.dp
                 ),
@@ -366,8 +391,8 @@ internal fun SeamlessVerticalScrollReader(
                         is VerticalItem.Header -> {
                             Text(
                                 text = item.chapter.title,
-                                color = Color(settings.textColor).copy(alpha = 0.68f),
-                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
+                                color = secondaryColor,
+                                style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -376,12 +401,15 @@ internal fun SeamlessVerticalScrollReader(
                         }
                         is VerticalItem.BlockItem -> {
                             Text(
-                                text = item.block.content,
+                                text = item.text,
                                 color = Color(settings.textColor),
                                 fontSize = settings.fontSizeSp.sp,
-                                lineHeight = (settings.fontSizeSp * settings.lineSpacingMultiplier).sp,
+                                lineHeight = (settings.fontSizeSp * lineSpacing).sp,
+                                letterSpacing = (settings.fontSizeSp * trackingEm).sp,
                                 fontFamily = bodyFamily,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = paragraphGap)
                             )
                         }
                     }

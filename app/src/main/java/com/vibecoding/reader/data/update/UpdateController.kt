@@ -198,7 +198,7 @@ class UpdateController(
         } catch (e: Exception) {
             _ui.value = UpdateUiState.Message(
                 title = "无法打开权限设置",
-                text = "未能打开系统权限设置，请手动在系统设置中开启「安装未知应用」权限后重试。",
+                text = "请手动在系统设置中开启「安装未知应用」权限",
                 isError = true,
                 retryKind = UpdateRetryKind.Install(state.offer, state.file)
             )

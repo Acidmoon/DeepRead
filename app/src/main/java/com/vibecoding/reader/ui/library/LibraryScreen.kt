@@ -145,7 +145,7 @@ fun LibraryScreen(
             }
             if (ui.uploading) {
                 Column(Modifier.weight(1f)) {
-                    Text("上传中 ${ui.uploadProgress}%", style = MaterialTheme.typography.labelMedium)
+                    Text("上传中 ${ui.uploadProgress}%", style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"))
                     LinearProgressIndicator(
                         progress = { ui.uploadProgress / 100f },
                         modifier = Modifier.fillMaxWidth()
@@ -153,8 +153,8 @@ fun LibraryScreen(
                 }
             } else {
                 Text(
-                    if (isLoggedIn) "共 ${ui.books.size} 本云端图书" else "登录后即可上传和下载",
-                    style = MaterialTheme.typography.labelMedium,
+                    if (isLoggedIn) "共 ${ui.books.size} 本" else "未登录",
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -186,13 +186,6 @@ fun LibraryScreen(
                     verticalArrangement = Arrangement.Center
                 ) {
                     Text("图书馆还没有书", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "上传一本你的书，和其他读者分享吧",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
                 }
             }
 
@@ -267,7 +260,7 @@ private fun CloudBookDetailScreen(
         }
 
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface.copy(alpha = frostAlpha),
             tonalElevation = 0.dp,
             shadowElevation = 0.dp,
@@ -281,7 +274,7 @@ private fun CloudBookDetailScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(0.72f)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                 ) {
                     CloudCoverImage(
@@ -331,7 +324,7 @@ private fun CloudBookDetailScreen(
 
         if (isOwner) {
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface.copy(alpha = frostAlpha),
                 tonalElevation = 0.dp,
                 shadowElevation = 0.dp,
@@ -342,11 +335,6 @@ private fun CloudBookDetailScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text("上传者管理", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "只有上传者本人可以修改作者和封面",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedButton(onClick = {
                             authorDraft = book.author.orEmpty()
@@ -413,11 +401,11 @@ private fun CloudBookCard(
 ) {
     val frostAlpha = frostSurfaceAlpha(LocalFrostTransparency.current)
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = frostAlpha),
         shadowElevation = 0.dp,
         tonalElevation = 0.dp,
-        modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick)
+        modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
     ) {
         Column(Modifier.fillMaxWidth()) {
             Box(

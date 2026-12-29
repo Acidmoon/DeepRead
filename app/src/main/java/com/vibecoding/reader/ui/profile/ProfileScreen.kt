@@ -83,12 +83,6 @@ fun ProfileScreen(
         FrostCard {
             if (authState.user == null) {
                 Text("未登录", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "登录后可上传、下载云端图书，并在不同设备间同步阅读进度",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 Spacer(Modifier.height(12.dp))
                 Button(onClick = onShowAuth) { Text("登录 / 注册") }
             } else {
@@ -131,14 +125,8 @@ fun ProfileScreen(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.End
                 ) {
-                    Text(
-                        "阅读进度会在登录后自动同步",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
-                    )
                     TextButton(onClick = {
                         scope.launch {
                             runCatching { container.progressSync.pullAndApply() }
@@ -163,24 +151,11 @@ fun ProfileScreen(
                     onClick = { container.updateController.checkManually() },
                     enabled = container.updateController.enabled
                 ) { Text("检查更新") }
-                if (!container.updateController.enabled) {
-                    Text(
-                        "仅正式版支持检查更新",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
         }
 
         FrostCard {
             Text("背景外观", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "背景图片只保存在本机，不会上传到服务器。首页与阅读页使用磨砂玻璃材质。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
             Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -194,11 +169,6 @@ fun ProfileScreen(
                     color = MaterialTheme.colorScheme.primary
                 )
             }
-            Text(
-                "数值越大，背景越清晰；数值越小，磨砂遮罩越实。首页、阅读页和底部栏共用。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
             Slider(
                 value = frostTransparency,
                 onValueChange = { container.backgroundRepository.setTransparency(it) },
@@ -279,7 +249,7 @@ private fun BackgroundRow(
 private fun FrostCard(content: @Composable () -> Unit) {
     val frostAlpha = frostSurfaceAlpha(LocalFrostTransparency.current)
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = frostAlpha),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,

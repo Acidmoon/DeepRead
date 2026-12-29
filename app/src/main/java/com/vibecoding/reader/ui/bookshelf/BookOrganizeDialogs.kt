@@ -132,12 +132,6 @@ fun MergeCollectionDialog(
                         .fillMaxWidth()
                         .focusRequester(focusRequester)
                 )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "合并为连续阅读的一册，原书保留，随时可拆分",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 Spacer(Modifier.height(12.dp))
                 Text(
                     text = "分卷顺序预览（共 ${orderedBooks.size} 卷）",
@@ -229,7 +223,7 @@ fun DeleteBooksConfirmDialog(
                 when {
                     onlyCollections -> {
                         Text(
-                            text = "拆分后源书会重新出现在书架上，原始文件、阅读进度和书签都会保留。",
+                            text = "拆分后源书回到书架，阅读进度与书签保留。",
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
@@ -244,14 +238,14 @@ fun DeleteBooksConfirmDialog(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "移除书籍会清除阅读进度与书签，不会删除手机存储中的原始文件。",
+                            text = "书籍移除后，进度与书签一并清除；不删除手机原文件。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     else -> {
                         Text(
-                            text = "将从书架移除所选书籍并清除阅读进度与书签，不会删除手机存储中的原始文件。",
+                            text = "移除所选书籍及其进度与书签，不删除手机原文件。",
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
@@ -322,11 +316,6 @@ fun BookCoverActionSheet(
                 Spacer(Modifier.width(16.dp))
                 Column {
                     Text("从相册选择图片", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "自动居中裁剪为书架封面比例",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
             if (hasCustom) {
@@ -342,11 +331,6 @@ fun BookCoverActionSheet(
                     Spacer(Modifier.width(16.dp))
                     Column {
                         Text("恢复默认封面", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "移除自定义图片，恢复电子书原有封面",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
             }

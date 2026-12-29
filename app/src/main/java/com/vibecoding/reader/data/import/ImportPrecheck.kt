@@ -20,7 +20,7 @@ object ImportPrecheck {
     }
 
     fun legacyMsWordMessage(fileName: String): String =
-        "不支持旧版 Word（.doc）：$fileName。请先另存为 DOCX 后再导入"
+        "不支持 .doc，请另存为 DOCX"
 
     fun resolveFormat(fileName: String, mime: String?): BookFormat? =
         BookFormat.fromFileName(fileName) ?: BookFormat.fromMime(mime)
@@ -48,10 +48,10 @@ object ImportPrecheck {
         }
 
     fun noReadPermissionMessage(fileName: String): String =
-        "没有读取该文件的权限：$fileName。请在来源应用中再次选择打开，或改用应用内导入"
+        "没有读取 $fileName 的权限"
 
     fun unsupportedFormatMessage(fileName: String): String =
-        "不支持的格式：$fileName（支持 TXT / MD / EPUB / PDF / DOCX）"
+        "不支持的格式：$fileName"
 
     /** [bytes] 未知或 <=0 时先不拒绝，交给带上限的拷贝。 */
     fun sizeError(bytes: Long, format: BookFormat): String? {

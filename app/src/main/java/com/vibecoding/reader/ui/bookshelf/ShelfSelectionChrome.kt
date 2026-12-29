@@ -390,7 +390,7 @@ private fun CompactActionButton(
         Text(
             text = label,
             color = color,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -419,8 +419,7 @@ fun ShelfMovePickBottomBar(
                 .navigationBarsPadding()
         ) {
             Text(
-                text = if (selectedCount > 0) "移动 $selectedCount 本书 · 点选目标文件夹"
-                else "点选目标文件夹",
+                text = if (selectedCount > 0) "移动 $selectedCount 本书" else "新文件夹",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

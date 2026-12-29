@@ -635,7 +635,7 @@ private fun RecentReadingContent(
             Text("还没有最近阅读", style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(8.dp))
             Text(
-                "打开任意电子书后，会自动出现在这里",
+                "暂无最近阅读",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center

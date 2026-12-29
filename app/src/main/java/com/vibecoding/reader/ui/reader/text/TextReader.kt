@@ -302,7 +302,18 @@ private fun PagedTextReader(
     val edgePx = with(density) { 24.dp.toPx() }
     val bandHeightPx = with(density) { 180.dp.toPx() }
 
-    fun contentWidth(): Int = (viewport.width - hPadPx * 2).coerceAtLeast(1)
+    val sidePadPx = remember(viewport.width, hPadPx, fontPx) {
+        maxOf(hPadPx.toFloat(), (viewport.width - fontPx * ReaderMeasure.MAX_CHARS_PER_LINE) / 2f).toInt()
+    }
+    val sidePad = with(density) { sidePadPx.toDp() }
+    val trackingEm = ReaderFont.fromId(settings.fontFamilyId).trackingEm()
+    val paragraphGapPx = ReaderMeasure.paragraphGapPx(fontPx)
+    val lineSpacing = settings.lineSpacingMultiplier.coerceIn(1.35f, 2.2f)
+    val pageText = remember(window, paragraphGapPx) {
+        window.text.withParagraphGaps(0, window.text.length, paragraphGapPx)
+    }
+
+    fun contentWidth(): Int = (viewport.width - sidePadPx * 2).coerceAtLeast(1)
     fun contentHeight(): Int =
         (viewport.height - vPadPx * 2 - footerPx - bottomSafePx).coerceAtLeast(1)
 
@@ -310,9 +321,12 @@ private fun PagedTextReader(
         val ch = chapters.getOrNull(index) ?: return emptyList()
         val w = contentWidth()
         val h = contentHeight()
-        val lineSpacing = settings.lineSpacingMultiplier
         return withContext(Dispatchers.Default) {
-            val localPaint = TextPaginator.createPaint(fontPx, typeface = bodyTypeface)
+            val localPaint = TextPaginator.createPaint(
+                fontPx,
+                typeface = bodyTypeface,
+                letterSpacingEm = trackingEm
+            )
             TextPaginator.paginateChapterWindow(
                 window = win,
                 chapterStart = ch.start,
@@ -320,7 +334,8 @@ private fun PagedTextReader(
                 widthPx = w,
                 heightPx = h,
                 paint = localPaint,
-                lineSpacingMultiplier = lineSpacing
+                lineSpacingMultiplier = lineSpacing,
+                paragraphGapPx = paragraphGapPx
             )
         }
     }
@@ -577,20 +592,21 @@ private fun PagedTextReader(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(
-                            start = settings.horizontalPaddingDp.dp,
-                            end = settings.horizontalPaddingDp.dp,
+                            start = sidePad,
+                            end = sidePad,
                             top = settings.verticalPaddingDp.dp,
                             bottom = settings.verticalPaddingDp.dp + bottomSafeInset
                         )
                 ) {
                     PageTextView(
-                        text = window.text,
+                        text = pageText,
                         startOffset = window.toLocal(page.startOffset),
                         endOffset = window.toLocal(page.endOffset),
                         fontSizePx = fontPx,
-                        lineSpacingMultiplier = settings.lineSpacingMultiplier,
+                        lineSpacingMultiplier = lineSpacing,
                         textColor = Color(settings.textColor),
                         typeface = bodyTypeface,
+                        letterSpacingEm = trackingEm,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
@@ -611,7 +627,10 @@ private fun PagedTextReader(
                     }
                     Text(
                         text = label,
-                        color = Color(settings.textColor).copy(alpha = 0.68f),
+                        color = ReaderPalette.secondary(
+                            Color(settings.textColor),
+                            Color(settings.backgroundColor)
+                        ),
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontSize = 12.sp,
                             fontFeatureSettings = "tnum"
@@ -636,280 +655,5 @@ private fun PagedTextReader(
                 .align(Alignment.BottomCenter)
                 .padding(bottom = bottomSafeInset + 20.dp)
         )
-    }
-}
-
-@OptIn(FlowPreview::class)
-@Composable
-private fun VerticalScrollReader(
-    source: TextSource,
-    totalLength: Int,
-    toc: List<TocEntry>,
-    settings: ReadingSettings,
-    initialPosition: String,
-    jumpPosition: String?,
-    onJumpConsumed: () -> Unit,
-    onProgress: (position: String, progress: Float) -> Unit,
-    onToggleChrome: () -> Unit,
-    onStopAutoTurn: () -> Unit,
-    modifier: Modifier = Modifier,
-    bottomSafeInset: Dp = ReadingLayout.statusOverlayContentHeight,
-    pauseAutoTurn: Boolean = false
-) {
-    val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
-    val chapters = rememberAlignedChapters(source, totalLength, toc)
-    var window by remember(totalLength) {
-        mutableStateOf(memoryWindow(source) ?: WindowedText("", 0, 0, totalLength))
-    }
-    var chapterIndex by remember {
-        mutableIntStateOf(
-            TextPaginator.chapterIndexForOffset(
-                chapters,
-                (ReaderPosition.parse(initialPosition) as? ReaderPosition.CharOffset)?.offset ?: 0
-            )
-        )
-    }
-    var isFingerDown by remember { mutableStateOf(false) }
-    var touchPaused by remember { mutableStateOf(false) }
-
-    LaunchedEffect(isFingerDown) {
-        if (isFingerDown) {
-            touchPaused = true
-        } else if (touchPaused) {
-            delay(1500L)
-            touchPaused = false
-        }
-    }
-
-    val chapter = chapters.getOrNull(chapterIndex)
-    LaunchedEffect(chapterIndex, chapters, source, totalLength) {
-        window = loadChapterWindow(source, chapters, chapterIndex)
-    }
-    val blocks = remember(chapterIndex, window, chapters) {
-        val ch = chapters.getOrNull(chapterIndex) ?: return@remember emptyList()
-        if (!window.contains(ch.start, ch.end) && memoryWindow(source) == null) {
-            return@remember emptyList()
-        }
-        val w = memoryWindow(source) ?: window
-        TextPaginator.splitBlocksWindow(w, ch.start, ch.end)
-    }
-
-    val legacyBodyFamily = rememberReaderFontFamily(settings.fontFamilyId, sample = window.text)
-    val listState = rememberLazyListState()
-    var pendingScrollOffset by remember {
-        mutableIntStateOf(
-            (ReaderPosition.parse(initialPosition) as? ReaderPosition.CharOffset)?.offset ?: 0
-        )
-    }
-
-    LaunchedEffect(blocks, pendingScrollOffset, chapterIndex) {
-        if (blocks.isEmpty()) return@LaunchedEffect
-        val target = pendingScrollOffset
-        val idx = blocks.indexOfLast { it.startOffset <= target }.coerceAtLeast(0)
-        listState.scrollToItem(idx)
-    }
-
-    LaunchedEffect(jumpPosition) {
-        val jump = jumpPosition ?: return@LaunchedEffect
-        val offset = (ReaderPosition.parse(jump) as? ReaderPosition.CharOffset)?.offset
-        if (offset != null) {
-            chapterIndex = TextPaginator.chapterIndexForOffset(chapters, offset)
-            pendingScrollOffset = offset
-        }
-        onJumpConsumed()
-    }
-
-    LaunchedEffect(listState, blocks, totalLength, chapterIndex) {
-        snapshotFlow {
-            val info = listState.layoutInfo.visibleItemsInfo.firstOrNull()
-            val block = info?.index?.let { blocks.getOrNull(it) }
-            block?.startOffset ?: chapter?.start ?: 0
-        }
-            .distinctUntilChanged()
-            .sample(400)
-            .collect { offset ->
-                onProgress(
-                    ReaderPosition.CharOffset(offset).serialize(),
-                    TextPaginator.progressForOffset(offset, totalLength)
-                )
-            }
-    }
-
-    val autoActive = settings.autoPageTurnEnabled && !pauseAutoTurn
-    val currentChapterReady = blocks.isNotEmpty() && chapter != null &&
-        blocks.first().startOffset in chapter.start until chapter.end
-
-    LaunchedEffect(
-        autoActive,
-        settings.autoScrollLinesPerSec,
-        settings.fontSizeSp,
-        settings.lineSpacingMultiplier,
-        chapterIndex,
-        currentChapterReady
-    ) {
-        if (!autoActive) return@LaunchedEffect
-        val frameMs = 16L
-        while (isActive) {
-            if (touchPaused || !currentChapterReady) {
-                delay(100L)
-                continue
-            }
-            if (!listState.canScrollForward) {
-                if (chapterIndex < chapters.lastIndex) {
-                    chapterIndex++
-                    pendingScrollOffset = chapters[chapterIndex].start
-                    delay(200L)
-                    continue
-                } else {
-                    onStopAutoTurn()
-                    break
-                }
-            }
-            val px = AutoPageTurn.scrollPxPerFrame(
-                fontSizeSp = settings.fontSizeSp,
-                lineSpacing = settings.lineSpacingMultiplier,
-                density = density.density,
-                linesPerSec = settings.autoScrollLinesPerSec,
-                frameMs = frameMs
-            )
-            listState.scroll {
-                scrollBy(px)
-            }
-            delay(frameMs)
-        }
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color(settings.backgroundColor))
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    isFingerDown = true
-                    touchPaused = true
-                    do {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                    } while (event.changes.any { it.pressed })
-                    isFingerDown = false
-                }
-            }
-    ) {
-        LazyColumn(
-            state = listState,
-            contentPadding = PaddingValues(
-                start = settings.horizontalPaddingDp.dp,
-                end = settings.horizontalPaddingDp.dp,
-                top = settings.verticalPaddingDp.dp,
-                bottom = bottomSafeInset + 24.dp
-            ),
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(settings.pageTurnMode) {
-                    detectTapGestures(
-                        onTap = { offset ->
-                            val action = ReadingGestures.resolveTap(
-                                x = offset.x,
-                                y = offset.y,
-                                width = size.width.toFloat(),
-                                height = size.height.toFloat(),
-                                mode = settings.pageTurnMode,
-                                rightToLeft = false
-                            )
-                            when (action) {
-                                ReadingGestures.TapAction.TOGGLE_CHROME -> onToggleChrome()
-                                ReadingGestures.TapAction.PREV -> {
-                                    scope.launch {
-                                        listState.animateScrollBy(-(size.height * 0.85f))
-                                    }
-                                }
-                                ReadingGestures.TapAction.NEXT -> {
-                                    scope.launch {
-                                        listState.animateScrollBy(size.height * 0.85f)
-                                    }
-                                }
-                                ReadingGestures.TapAction.NONE -> Unit
-                            }
-                        }
-                    )
-                }
-        ) {
-            if (chapters.size > 1) {
-                item(key = "chapter-title") {
-                    Text(
-                        text = chapter?.title.orEmpty(),
-                        color = Color(settings.textColor).copy(alpha = 0.68f),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 14.dp)
-                    )
-                }
-            }
-
-            items(items = blocks, key = { it.startOffset }) { block ->
-                Text(
-                    text = block.content,
-                    color = Color(settings.textColor),
-                    fontSize = settings.fontSizeSp.sp,
-                    lineHeight = (settings.fontSizeSp * settings.lineSpacingMultiplier).sp,
-                    fontFamily = legacyBodyFamily,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            if (chapters.size > 1) {
-                item(key = "chapter-nav") {
-                    Spacer(Modifier.height(28.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val hasPrev = chapterIndex > 0
-                        val hasNext = chapterIndex < chapters.lastIndex
-                        TextButton(
-                            onClick = {
-                                if (hasPrev) {
-                                    chapterIndex--
-                                    pendingScrollOffset = chapters[chapterIndex].start
-                                }
-                            },
-                            enabled = hasPrev
-                        ) {
-                            Text(
-                                "‹ 上一章",
-                                color = Color(settings.textColor).copy(alpha = if (hasPrev) 0.9f else 0.35f)
-                            )
-                        }
-                        Text(
-                            text = "${chapterIndex + 1} / ${chapters.size}",
-                            color = Color(settings.textColor).copy(alpha = 0.68f),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontSize = 12.sp,
-                                fontFeatureSettings = "tnum"
-                            )
-                        )
-                        TextButton(
-                            onClick = {
-                                if (hasNext) {
-                                    chapterIndex++
-                                    pendingScrollOffset = chapters[chapterIndex].start
-                                }
-                            },
-                            enabled = hasNext
-                        ) {
-                            Text(
-                                "下一章 ›",
-                                color = Color(settings.textColor).copy(alpha = if (hasNext) 0.9f else 0.35f)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                }
-            }
-        }
     }
 }

@@ -290,7 +290,7 @@ fun CloudBookDetailScreen(
                         }
                         book != null -> {
                             Surface(
-                                shape = RoundedCornerShape(18.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 color = MaterialTheme.colorScheme.surface.copy(alpha = frostAlpha),
                                 tonalElevation = 0.dp,
                                 shadowElevation = 0.dp,
@@ -441,7 +441,10 @@ fun CloudBookDetailScreen(
                                     enabled = !ui.downloading,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(if (ui.downloading) "下载中 ${ui.downloadProgress}%" else "下载到书架")
+                                    Text(
+                                        text = if (ui.downloading) "下载中 ${ui.downloadProgress}%" else "下载到书架",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
+                                    )
                                 }
                                 if (ui.downloading) {
                                     LinearProgressIndicator(

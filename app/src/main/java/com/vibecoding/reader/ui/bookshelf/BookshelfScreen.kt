@@ -319,7 +319,7 @@ fun BookshelfScreen(
                                 } else {
                                     "共 ${ui.totalBookCountInScope} 本书"
                                 },
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -727,7 +727,7 @@ fun BookshelfScreen(
             title = { Text("删除「${folderItem.folder.name}」及其中书籍？") },
             text = {
                 Text(
-                    "将从书架移除该文件夹及其中共 ${folderItem.bookCount} 本书的进度与书签，不会删除手机原文件。",
+                    "将移除 ${folderItem.bookCount} 本书的进度与书签，不删除手机原文件。",
                     style = MaterialTheme.typography.bodyMedium
                 )
             },
@@ -816,24 +816,20 @@ private fun ImportEntrySheet(
             SheetOptionRow(
                 icon = Icons.Filled.UploadFile,
                 title = "导入电子书",
-                subtitle = "支持多选 · TXT / MD / EPUB / PDF / DOCX",
+                subtitle = "TXT · MD · EPUB · PDF · DOCX",
                 onClick = onPickFiles
             )
             SheetOptionRow(
                 icon = Icons.Filled.FolderOpen,
                 title = if (inFolder) "从系统文件夹导入到此处" else "从系统文件夹导入",
-                subtitle = if (inFolder) {
-                    "连带导入子目录中的电子书与 Markdown 本地配图"
-                } else {
-                    "自动创建同名文件夹，连带导入子目录与 Markdown 本地配图"
-                },
+                subtitle = if (inFolder) "导入文件夹中的全部电子书" else "按文件夹导入",
                 onClick = onPickFolderTree
             )
             if (onCreateFolder != null) {
                 SheetOptionRow(
                     icon = Icons.Filled.CreateNewFolder,
                     title = "新建空文件夹",
-                    subtitle = "手动创建书架分类文件夹",
+                    subtitle = "",
                     onClick = onCreateFolder
                 )
             }
@@ -878,19 +874,19 @@ private fun FolderActionSheet(
             SheetOptionRow(
                 icon = Icons.Filled.DriveFileRenameOutline,
                 title = "重命名文件夹",
-                subtitle = "修改文件夹名称",
+                subtitle = "",
                 onClick = onRename
             )
             SheetOptionRow(
                 icon = Icons.Filled.FolderOff,
-                title = "解散文件夹（书籍移回根书架）",
-                subtitle = "仅移除文件夹，保留其中全部书籍与阅读进度",
+                title = "解散文件夹",
+                subtitle = "书籍移回根书架",
                 onClick = onDissolve
             )
             SheetOptionRow(
                 icon = Icons.Filled.Delete,
-                title = "删除文件夹及书架书籍",
-                subtitle = "移除此文件夹与其中书籍记录（不删除手机原文件）",
+                title = "删除文件夹及书籍",
+                subtitle = "不删除手机原文件",
                 destructive = true,
                 onClick = onDeleteAll
             )
@@ -902,7 +898,7 @@ private fun FolderActionSheet(
 private fun SheetOptionRow(
     icon: ImageVector,
     title: String,
-    subtitle: String,
+    subtitle: String = "",
     destructive: Boolean = false,
     onClick: () -> Unit
 ) {
@@ -923,12 +919,14 @@ private fun SheetOptionRow(
                 style = MaterialTheme.typography.bodyLarge,
                 color = tint
             )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (subtitle.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -1160,11 +1158,6 @@ private fun ImportSummarySheet(
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
                         }
-                        Text(
-                            text = "建议改用「从系统文件夹导入」，选择包含文档和图片目录的文件夹即可一并导入配图。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
-                        )
                     }
                 }
             }
@@ -1232,13 +1225,6 @@ private fun EmptyBookshelf(
         Text(
             if (inFolder) "文件夹还是空的" else "书架还是空的",
             style = MaterialTheme.typography.headlineSmall
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "支持 TXT / MD / EPUB / PDF / DOCX",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(24.dp))
         Button(onClick = onImport) {
@@ -1324,7 +1310,7 @@ private fun FolderCard(
                     Modifier
                 }
             ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         shape = RoundedCornerShape(16.dp)
     ) {
         Column {
@@ -1409,7 +1395,7 @@ private fun FolderCoverCollage(
     }
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(Color.White.copy(alpha = 0.2f))
     ) {
         when (bitmaps.size) {
@@ -1554,7 +1540,7 @@ fun ShelfBookCard(
                     Modifier
                 }
             ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         shape = RoundedCornerShape(16.dp)
     ) {
         Column {
@@ -1647,7 +1633,7 @@ fun ShelfBookCard(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = subtitleText,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1678,7 +1664,7 @@ private fun TextExcerptCover(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(12.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(Color(0xFFFFFCF5))
                 .padding(12.dp)
         ) {

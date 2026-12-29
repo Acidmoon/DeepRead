@@ -131,7 +131,6 @@ private fun TextSettingsPanel(
     ) {
         SettingsPanelHeader(
             title = "阅读设置",
-            scopeSubtitle = "应用于全部电子书",
             onResetDefaults = onResetDefaults
         )
         Spacer(Modifier.height(10.dp))
@@ -192,27 +191,27 @@ private fun TextSettingsPanel(
 
                         SettingsDivider()
 
-                        val lineSpacing = (settings.lineSpacingMultiplier * 10f).roundToInt() / 10f
+                        val lineSpacing = (settings.lineSpacingMultiplier * 20f).roundToInt() / 20f
                         StepperSliderRow(
                             label = "行距",
-                            valueText = String.format(Locale.US, "%.1f×", lineSpacing),
-                            value = lineSpacing.coerceIn(1.2f, 2.4f),
-                            valueRange = 1.2f..2.4f,
-                            steps = 11,
-                            canDecrease = lineSpacing > 1.21f,
-                            canIncrease = lineSpacing < 2.39f,
+                            valueText = String.format(Locale.US, "%.2f×", lineSpacing),
+                            value = lineSpacing.coerceIn(1.35f, 2.0f),
+                            valueRange = 1.35f..2.0f,
+                            steps = 12,
+                            canDecrease = lineSpacing > 1.36f,
+                            canIncrease = lineSpacing < 1.99f,
                             decreaseDesc = "减小行距",
                             increaseDesc = "增大行距",
                             onDecrease = {
-                                val next = ((lineSpacing * 10f).roundToInt() - 1).coerceAtLeast(12) / 10f
+                                val next = ((lineSpacing * 20f).roundToInt() - 1).coerceAtLeast(27) / 20f
                                 onChange(settings.copy(lineSpacingMultiplier = next))
                             },
                             onIncrease = {
-                                val next = ((lineSpacing * 10f).roundToInt() + 1).coerceAtMost(24) / 10f
+                                val next = ((lineSpacing * 20f).roundToInt() + 1).coerceAtMost(40) / 20f
                                 onChange(settings.copy(lineSpacingMultiplier = next))
                             },
                             onValueChange = {
-                                val rounded = (it * 10f).roundToInt().coerceIn(12, 24) / 10f
+                                val rounded = (it * 20f).roundToInt().coerceIn(27, 40) / 20f
                                 onChange(settings.copy(lineSpacingMultiplier = rounded))
                             }
                         )
@@ -257,7 +256,7 @@ private fun TextSettingsPanel(
                     }
                 }
                 1 -> {
-                    SettingsGroupCard(footer = pageTurnHint(settings.pageTurnMode)) {
+                    SettingsGroupCard {
                         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                             Text(
                                 text = "翻页方式",
@@ -332,16 +331,10 @@ private fun FontChoiceSection(
         Spacer(Modifier.height(8.dp))
 
         when {
-            !current.downloadable -> {
-                Text(
-                    text = current.hint,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            !current.downloadable -> Unit
             downloadingProgress != null -> {
                 Text(
-                    text = "正在下载字体 ${(downloadingProgress * 100).roundToInt()}%",
+                    text = "正在下载 ${(downloadingProgress * 100).roundToInt()}%",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -358,7 +351,7 @@ private fun FontChoiceSection(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "下载失败：$downloadError",
+                        text = "下载失败",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.weight(1f)
@@ -378,8 +371,7 @@ private fun FontChoiceSection(
                         text = buildString {
                             append("已下载 ")
                             append(ReaderFontManager.formatBytes(ReaderFontManager.cacheSizeBytes(current)))
-                            append(if (installedTier >= ReaderFontTier.STANDARD) " · 通用规范汉字表" else " · 3500 常用字")
-                            append(" · 缺字回退系统字体")
+                            append(if (installedTier >= ReaderFontTier.STANDARD) " · 通用规范汉字" else " · 常用字")
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -402,11 +394,11 @@ private fun FontChoiceSection(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "需下载约 ${
+                        text = "约 ${
                             ReaderFontManager.formatBytes(
                                 ReaderFontCatalog.downloadBytes(current, ReaderFontTier.COMMON)
                             )
-                        }，可随时清除",
+                        }",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)
@@ -441,7 +433,6 @@ private fun PdfSettingsPanel(
     ) {
         SettingsPanelHeader(
             title = "PDF 设置",
-            scopeSubtitle = "应用于全部 PDF",
             onResetDefaults = onResetDefaults
         )
         Spacer(Modifier.height(10.dp))
@@ -460,7 +451,7 @@ private fun PdfSettingsPanel(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (selectedTab == 0) {
-                SettingsGroupCard(footer = pageTurnHint(settings.pdfPageTurnMode)) {
+                SettingsGroupCard {
                     Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                         Text(
                             text = "翻页方式",
@@ -478,25 +469,14 @@ private fun PdfSettingsPanel(
                         Column {
                             SettingsDivider()
                             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "阅读方向",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    Text(
-                                        text = "对全部 PDF 生效",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                                Text(
+                                    text = "阅读方向",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
                                 Spacer(Modifier.height(8.dp))
                                 SegmentedChoiceRow(
-                                    options = listOf("从左往右", "从右往左（日漫）"),
+                                    options = listOf("从左往右", "从右往左"),
                                     selectedIndex = if (settings.pdfRightToLeft) 1 else 0,
                                     onSelect = { idx ->
                                         onChange(settings.copy(pdfRightToLeft = idx == 1))
@@ -537,7 +517,6 @@ private fun PdfSettingsPanel(
 @Composable
 private fun SettingsPanelHeader(
     title: String,
-    scopeSubtitle: String,
     onResetDefaults: () -> Unit
 ) {
     Row(
@@ -547,17 +526,11 @@ private fun SettingsPanelHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium
-            )
-            Text(
-                text = scopeSubtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f)
+        )
         TextButton(
             onClick = onResetDefaults,
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
@@ -578,7 +551,7 @@ private fun SettingsTabBar(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceVariant
     ) {
         Row(
@@ -593,13 +566,13 @@ private fun SettingsTabBar(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(11.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .selectable(
                             selected = selected,
                             role = Role.Tab,
                             onClick = { onSelect(idx) }
                         ),
-                    shape = RoundedCornerShape(11.dp),
+                    shape = RoundedCornerShape(8.dp),
                     color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
                     border = if (selected) {
                         BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
@@ -886,13 +859,13 @@ private fun SegmentedChoiceRow(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(9.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .selectable(
                             selected = selected,
                             role = Role.RadioButton,
                             onClick = { onSelect(idx) }
                         ),
-                    shape = RoundedCornerShape(9.dp),
+                    shape = RoundedCornerShape(8.dp),
                     color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
                     border = if (selected) {
                         BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
@@ -990,13 +963,6 @@ private fun PageTurnModeGrid(
     }
 }
 
-private fun pageTurnHint(mode: PageTurnMode): String = when (mode) {
-    PageTurnMode.VERTICAL -> "上下连续滚动阅读，轻点屏幕中央唤起菜单。"
-    PageTurnMode.BOTH -> "左右滑动或点按左右与底部翻页，轻点中央唤起菜单。"
-    PageTurnMode.SLIDE -> "仅左右滑动翻页防误点，轻点屏幕中央唤起菜单。"
-    PageTurnMode.TAP -> "单手点按左侧上一页、右侧或底部下一页，轻点中央唤起菜单。"
-}
-
 @Composable
 private fun AutoPageTurnSection(
     settings: ReadingSettings,
@@ -1006,7 +972,7 @@ private fun AutoPageTurnSection(
 ) {
     ReadingToggleRow(
         label = "自动翻页",
-        subtitle = "开启后自动前进，轻点屏幕提示即可随时停止",
+        subtitle = null,
         checked = settings.autoPageTurnEnabled,
         onCheckedChange = { onChange(settings.copy(autoPageTurnEnabled = it)) }
     )
@@ -1080,22 +1046,17 @@ private fun ReadingComfortCard(
     settings: ReadingSettings,
     onChange: (ReadingSettings) -> Unit
 ) {
-    val keepScreenSubtitle = if (settings.autoPageTurnEnabled && !settings.keepScreenOn) {
-        "当前因自动翻页开启，屏幕已临时保持常亮"
-    } else {
-        "阅读时不自动熄屏"
-    }
     SettingsGroupCard {
         ReadingToggleRow(
             label = "保持屏幕常亮",
-            subtitle = keepScreenSubtitle,
+            subtitle = null,
             checked = settings.keepScreenOn,
             onCheckedChange = { onChange(settings.copy(keepScreenOn = it)) }
         )
         SettingsDivider()
         ReadingToggleRow(
             label = "显示底部状态栏",
-            subtitle = "在页底显示章节、进度、电量与时间；长按状态栏可隐藏",
+            subtitle = null,
             checked = settings.showStatusOverlay,
             onCheckedChange = { onChange(settings.copy(showStatusOverlay = it)) }
         )

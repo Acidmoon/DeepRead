@@ -131,7 +131,7 @@ class BookImporter(
                 folder = null,
                 result = ImportResult(
                     emptyList(),
-                    listOf("该文件夹下未找到可导入的文件（支持 TXT / MD / EPUB / PDF / DOCX）")
+                    listOf("该文件夹下没有可导入的文件")
                 )
             )
         }

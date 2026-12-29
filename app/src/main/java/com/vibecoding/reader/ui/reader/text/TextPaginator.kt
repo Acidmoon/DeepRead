@@ -41,13 +41,15 @@ object TextPaginator {
     fun createPaint(
         fontSizePx: Float,
         textColor: Int = 0xFF000000.toInt(),
-        typeface: Typeface = Typeface.SERIF
+        typeface: Typeface = Typeface.SERIF,
+        letterSpacingEm: Float = 0f
     ): TextPaint {
         return TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
             textSize = fontSizePx
             this.typeface = typeface
             color = textColor
             isAntiAlias = true
+            this.letterSpacing = letterSpacingEm
         }
     }
 
@@ -262,12 +264,13 @@ object TextPaginator {
         widthPx: Int,
         heightPx: Int,
         paint: TextPaint,
-        lineSpacingMultiplier: Float
+        lineSpacingMultiplier: Float,
+        paragraphGapPx: Int = 0
     ): List<TextPageBreak> {
         val localStart = window.toLocal(chapterStart)
         val localEnd = window.toLocal(chapterEnd).coerceAtLeast(localStart)
         return paginateChapter(
-            text = window.text,
+            text = window.text.withParagraphGaps(localStart, localEnd, paragraphGapPx),
             chapterStart = localStart,
             chapterEnd = localEnd,
             widthPx = widthPx,

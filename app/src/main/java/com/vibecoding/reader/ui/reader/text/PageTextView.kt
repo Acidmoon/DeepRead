@@ -16,17 +16,18 @@ import androidx.compose.ui.viewinterop.AndroidView
  */
 @Composable
 fun PageTextView(
-    text: String,
+    text: CharSequence,
     startOffset: Int,
     endOffset: Int,
     fontSizePx: Float,
     lineSpacingMultiplier: Float,
     textColor: Color,
     typeface: Typeface = Typeface.SERIF,
+    letterSpacingEm: Float = 0f,
     modifier: Modifier = Modifier
 ) {
-    val paint = remember(fontSizePx, textColor, typeface) {
-        TextPaginator.createPaint(fontSizePx, textColor.toArgb(), typeface)
+    val paint = remember(fontSizePx, textColor, typeface, letterSpacingEm) {
+        TextPaginator.createPaint(fontSizePx, textColor.toArgb(), typeface, letterSpacingEm)
     }
 
     AndroidView(
@@ -49,7 +50,7 @@ fun PageTextView(
 }
 
 private class PageRenderView(context: android.content.Context) : View(context) {
-    private var text: String = ""
+    private var text: CharSequence = ""
     private var start: Int = 0
     private var end: Int = 0
     private var paint: TextPaint = TextPaginator.createPaint(40f)
@@ -57,7 +58,7 @@ private class PageRenderView(context: android.content.Context) : View(context) {
     private var layout: android.text.StaticLayout? = null
 
     fun bind(
-        text: String,
+        text: CharSequence,
         start: Int,
         end: Int,
         paint: TextPaint,

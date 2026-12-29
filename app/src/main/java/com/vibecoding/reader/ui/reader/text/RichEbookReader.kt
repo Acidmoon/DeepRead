@@ -169,11 +169,7 @@ private fun RichVertical(
 
     val bodyFamily = rememberReaderFontFamily(settings.fontFamilyId, sample = plainText)
     val headingFamily = rememberReaderFontFamily(settings.fontFamilyId, weight = ReaderFontWeight.MEDIUM)
-    val headingWeight = if (ReaderFont.fromId(settings.fontFamilyId).downloadable) {
-        FontWeight.Medium
-    } else {
-        FontWeight.Bold
-    }
+    val headingWeight = FontWeight.Medium
 
     LaunchedEffect(isFingerDown) {
         if (isFingerDown) {
@@ -253,8 +249,8 @@ private fun RichVertical(
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(
-            start = settings.horizontalPaddingDp.dp,
-            end = settings.horizontalPaddingDp.dp,
+            start = rememberReaderSidePadding(settings.horizontalPaddingDp, settings.fontSizeSp),
+            end = rememberReaderSidePadding(settings.horizontalPaddingDp, settings.fontSizeSp),
             top = settings.verticalPaddingDp.dp,
             bottom = bottomSafeInset + 24.dp
         ),
@@ -373,6 +369,12 @@ private fun RichHorizontal(
     val bottomSafePx = with(density) { bottomSafeInset.roundToPx() }
     val fontPx = with(density) { settings.fontSizeSp.sp.toPx() }
     val bodyTypeface = rememberReaderTypeface(settings.fontFamilyId, sample = plainText)
+    val trackingEm = ReaderFont.fromId(settings.fontFamilyId).trackingEm()
+    val sidePadPx = remember(viewport.width, hPad, fontPx) {
+        maxOf(hPad.toFloat(), (viewport.width - fontPx * ReaderMeasure.MAX_CHARS_PER_LINE) / 2f).toInt()
+    }
+    val sidePad = with(density) { sidePadPx.toDp() }
+    val lineSpacing = settings.lineSpacingMultiplier.coerceIn(1.35f, 2.2f)
     val edgePx = with(density) { 24.dp.toPx() }
     val bandHeightPx = with(density) { 180.dp.toPx() }
 
@@ -380,18 +382,21 @@ private fun RichHorizontal(
         blocks,
         viewport,
         settings.fontSizeSp,
-        settings.lineSpacingMultiplier,
-        settings.horizontalPaddingDp,
-        settings.verticalPaddingDp,
+        lineSpacing,
+        sidePadPx,
+        trackingEm,
         bodyTypeface,
         bottomSafeInset
     ) {
         if (viewport.width <= 0 || viewport.height <= 0) return@LaunchedEffect
-        val w = (viewport.width - hPad * 2).coerceAtLeast(1)
+        val w = (viewport.width - sidePadPx * 2).coerceAtLeast(1)
         val h = (viewport.height - vPad * 2 - footer - bottomSafePx).coerceAtLeast(1)
-        val lineSpacing = settings.lineSpacingMultiplier
         pages = withContext(Dispatchers.Default) {
-            val localPaint = TextPaginator.createPaint(fontPx, typeface = bodyTypeface)
+            val localPaint = TextPaginator.createPaint(
+                fontPx,
+                typeface = bodyTypeface,
+                letterSpacingEm = trackingEm
+            )
             buildRichPages(blocks, w, h, localPaint, lineSpacing)
         }
     }
@@ -415,6 +420,9 @@ private fun RichHorizontal(
                 settings = settings,
                 fontPx = fontPx,
                 typeface = bodyTypeface,
+                letterSpacingEm = trackingEm,
+                sidePad = sidePad,
+                lineSpacing = lineSpacing,
                 textColor = textColor,
                 bottomSafeInset = bottomSafeInset,
                 pauseAutoTurn = pauseAutoTurn,
@@ -437,6 +445,9 @@ private fun RichHorizontalPagerContent(
     settings: ReadingSettings,
     fontPx: Float,
     typeface: Typeface,
+    letterSpacingEm: Float,
+    sidePad: Dp,
+    lineSpacing: Float,
     textColor: Color,
     bottomSafeInset: Dp,
     pauseAutoTurn: Boolean,
@@ -571,8 +582,8 @@ private fun RichHorizontalPagerContent(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(
-                        start = settings.horizontalPaddingDp.dp,
-                        end = settings.horizontalPaddingDp.dp,
+                        start = sidePad,
+                        end = sidePad,
                         top = settings.verticalPaddingDp.dp,
                         bottom = settings.verticalPaddingDp.dp + bottomSafeInset
                     )
@@ -583,9 +594,10 @@ private fun RichHorizontalPagerContent(
                             RichPageTextView(
                                 text = p.content,
                                 fontSizePx = fontPx,
-                                lineSpacingMultiplier = settings.lineSpacingMultiplier,
+                                lineSpacingMultiplier = lineSpacing,
                                 textColor = textColor,
                                 typeface = typeface,
+                                letterSpacingEm = letterSpacingEm,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -594,6 +606,7 @@ private fun RichHorizontalPagerContent(
                                 path = p.path,
                                 alt = p.alt,
                                 textColor = textColor,
+                                paperColor = Color(settings.backgroundColor),
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(8.dp),
@@ -604,7 +617,7 @@ private fun RichHorizontalPagerContent(
                 }
                 Text(
                     text = "${page + 1} / ${pages.size}",
-                    color = textColor.copy(alpha = 0.68f),
+                    color = ReaderPalette.secondary(textColor, Color(settings.backgroundColor)),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontSize = 12.sp,
                         fontFeatureSettings = "tnum"
@@ -645,10 +658,11 @@ private fun RichPageTextView(
     lineSpacingMultiplier: Float,
     textColor: Color,
     typeface: Typeface = Typeface.SERIF,
+    letterSpacingEm: Float = 0f,
     modifier: Modifier = Modifier
 ) {
-    val paint = remember(fontSizePx, textColor, typeface) {
-        TextPaginator.createPaint(fontSizePx, textColor.toArgb(), typeface)
+    val paint = remember(fontSizePx, textColor, typeface, letterSpacingEm) {
+        TextPaginator.createPaint(fontSizePx, textColor.toArgb(), typeface, letterSpacingEm)
     }
 
     AndroidView(
@@ -731,12 +745,16 @@ private fun EbookBlockItem(
     headingFamily: FontFamily,
     headingWeight: FontWeight
 ) {
+    val tracking = (settings.fontSizeSp * ReaderFont.fromId(settings.fontFamilyId).trackingEm()).sp
+    val blockGap = with(LocalDensity.current) {
+        (settings.fontSizeSp * ReaderMeasure.PARAGRAPH_GAP_EM).sp.toDp()
+    }
     when (block) {
         is EbookBlock.Heading -> {
             val size = when (block.level) {
-                1 -> settings.fontSizeSp * 1.55f
-                2 -> settings.fontSizeSp * 1.35f
-                3 -> settings.fontSizeSp * 1.2f
+                1 -> settings.fontSizeSp * 1.45f
+                2 -> settings.fontSizeSp * 1.3f
+                3 -> settings.fontSizeSp * 1.18f
                 else -> settings.fontSizeSp * 1.08f
             }
             Text(
@@ -758,9 +776,10 @@ private fun EbookBlockItem(
                 fontSize = settings.fontSizeSp.sp,
                 fontFamily = bodyFamily,
                 lineHeight = (settings.fontSizeSp * settings.lineSpacingMultiplier).sp,
+                letterSpacing = tracking,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 6.dp)
+                    .padding(vertical = blockGap)
             )
         }
         is EbookBlock.Bullet -> {
@@ -775,7 +794,7 @@ private fun EbookBlockItem(
             ) {
                 Text(
                     text = marker,
-                    color = textColor.copy(alpha = 0.85f),
+                    color = ReaderPalette.secondary(textColor, Color(settings.backgroundColor)),
                     fontSize = settings.fontSizeSp.sp,
                     fontFamily = bodyFamily,
                     lineHeight = lineHeight,
@@ -811,7 +830,7 @@ private fun EbookBlockItem(
                 )
                 Text(
                     text = block.text,
-                    color = textColor.copy(alpha = 0.86f),
+                    color = ReaderPalette.secondary(textColor, Color(settings.backgroundColor)),
                     fontSize = settings.fontSizeSp.sp,
                     fontFamily = bodyFamily,
                     lineHeight = (settings.fontSizeSp * settings.lineSpacingMultiplier).sp,
@@ -850,7 +869,8 @@ private fun EbookBlockItem(
             EbookImageView(
                 path = block.path,
                 alt = block.alt,
-                textColor = textColor
+                textColor = textColor,
+                paperColor = Color(settings.backgroundColor)
             )
         }
         is EbookBlock.Divider -> {
@@ -859,7 +879,7 @@ private fun EbookBlockItem(
                     .fillMaxWidth()
                     .padding(vertical = 12.dp)
                     .height(1.dp)
-                    .background(textColor.copy(alpha = 0.2f))
+                    .background(ReaderPalette.tertiary(textColor, Color(settings.backgroundColor)))
             )
         }
     }

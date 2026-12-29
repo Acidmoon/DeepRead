@@ -48,11 +48,6 @@ fun CategoryPickerDialog(
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "选择已有分类，或在下面填写新分类。新分类创建后，其他书可直接选择。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

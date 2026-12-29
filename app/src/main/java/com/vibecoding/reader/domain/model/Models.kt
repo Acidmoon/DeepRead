@@ -212,15 +212,15 @@ data class EbookDocument(
 
 data class ReadingSettings(
     // —— 电子书（TXT / MD / EPUB / DOCX）——
-    val backgroundColor: Long = 0xFFF5F0E6,
-    val textColor: Long = 0xFF1A1A1A,
+    val backgroundColor: Long = 0xFFF5F4ED,
+    val textColor: Long = 0xFF141413,
     val fontSizeSp: Float = 20f,
     /**
      * 正文字体 id，见 [com.vibecoding.reader.ui.reader.text.ReaderFont]。
      * "system" 为系统衬线字体，其余为按需下载的内置字体。
      */
     val fontFamilyId: String = "system",
-    val lineSpacingMultiplier: Float = 1.6f,
+    val lineSpacingMultiplier: Float = 1.55f,
     val pageTurnMode: PageTurnMode = PageTurnMode.VERTICAL,
     val horizontalPaddingDp: Float = 24f,
     val verticalPaddingDp: Float = 20f,
@@ -308,9 +308,9 @@ data class ThemePreset(
 )
 
 val DefaultThemePresets = listOf(
-    ThemePreset("羊皮纸", 0xFFF5F0E6, 0xFF1A1A1A),
-    ThemePreset("护眼绿", 0xFFC7EDCC, 0xFF1A1A1A),
-    ThemePreset("日间白", 0xFFFAFAFA, 0xFF212121),
-    ThemePreset("夜间黑", 0xFF121212, 0xFFE0E0E0),
-    ThemePreset("深灰", 0xFF1E1E1E, 0xFFD0D0D0)
+    ThemePreset("羊皮纸", 0xFFF5F4ED, 0xFF141413),
+    ThemePreset("护眼绿", 0xFFDCE6DA, 0xFF1B201B),
+    ThemePreset("象牙白", 0xFFFAF9F5, 0xFF141413),
+    ThemePreset("夜间黑", 0xFF141413, 0xFFE8E6DC),
+    ThemePreset("深灰", 0xFF30302E, 0xFFE3E1D8)
 )

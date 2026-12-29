@@ -423,7 +423,7 @@ fun ReaderScreen(
                 AppBackground(
                     path = readerBackgroundPath,
                     modifier = Modifier.matchParentSize(),
-                    scrimAlpha = (1f - readerFrostTransparency).coerceIn(0.02f, 0.95f),
+                    scrimAlpha = (1f - readerFrostTransparency).coerceIn(0.35f, 0.95f),
                     blurRadius = 16.dp
                 )
             }
@@ -831,7 +831,7 @@ fun ReaderScreen(
 
         val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
         val sheetBg = MaterialTheme.colorScheme.surfaceContainerLow.copy(
-            alpha = frostSurfaceAlpha(readerFrostTransparency)
+            alpha = frostSurfaceAlpha(readerFrostTransparency).coerceAtLeast(0.78f)
         )
         val sheetFg = MaterialTheme.colorScheme.onSurface
         val sheetBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
@@ -1049,7 +1049,7 @@ private fun TapZoneGuideOverlay(
                         TapZoneLabel(text = "菜单")
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = if (rightToLeft) "日漫阅读顺序 · 轻点任意处关闭" else "轻点任意处关闭",
+                            text = if (rightToLeft) "日漫阅读顺序" else "",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White.copy(alpha = 0.8f),
                             textAlign = TextAlign.Center,
@@ -1590,12 +1590,6 @@ private fun BrightnessSheet(
                         )
                     }
                 }
-                Text(
-                    text = "应用内柔和叠暗，不改动系统亮度。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
             }
         }
 
@@ -1669,7 +1663,7 @@ private fun SearchSheet(
             value = query,
             onValueChange = { query = it },
             singleLine = true,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(12.dp),
             placeholder = { Text("输入关键词") },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { runSearch() }),
@@ -1707,7 +1701,7 @@ private fun SearchSheet(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "正在建立全文索引，完成后即可搜索…",
+                text = "正在建立全文索引…",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -1726,10 +1720,10 @@ private fun SearchSheet(
         Text(
             text = when {
                 searching -> "正在搜索…"
-                pdfIndexing -> "索引准备完成后即可搜索"
-                submittedQuery.isBlank() -> "输入关键词后按键盘搜索键或点击右侧图标"
+                pdfIndexing -> "索引准备中…"
+                submittedQuery.isBlank() -> ""
                 hits.isEmpty() -> "未找到“$submittedQuery”相关内容"
-                else -> "找到 ${hits.size} 处匹配（最多显示 100 条）"
+                else -> "${hits.size} 处匹配"
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1934,7 +1928,7 @@ private fun PanelSheet(
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(12.dp),
             color = MaterialTheme.colorScheme.surfaceVariant
         ) {
             Row(
@@ -1987,7 +1981,7 @@ private fun PanelSheet(
                         val emptyText = when (format) {
                             BookFormat.PDF -> "该 PDF 未包含内嵌目录"
                             BookFormat.EPUB, BookFormat.DOCX -> "该文档未包含目录信息"
-                            else -> "暂无目录\n仅自动识别「第X章 / Chapter X」与「第X卷 / Volume X」"
+                            else -> "暂无目录"
                         }
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(
@@ -2154,7 +2148,7 @@ private fun PanelSheet(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "点击右上角按钮即可记录当前阅读位置",
+                                    text = "暂无书签",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
@@ -2312,13 +2306,13 @@ private fun SheetTab(
     Surface(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(11.dp))
+            .clip(RoundedCornerShape(8.dp))
             .selectable(
                 selected = selected,
                 role = Role.Tab,
                 onClick = onClick
             ),
-        shape = RoundedCornerShape(11.dp),
+        shape = RoundedCornerShape(8.dp),
         color = bg,
         border = if (selected) {
             BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))

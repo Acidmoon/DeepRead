@@ -69,7 +69,7 @@ fun AuthDialog(
 
     Dialog(onDismissRequest = { if (!busy) onDismiss() }) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
             tonalElevation = 0.dp,
             shadowElevation = 12.dp,
@@ -91,16 +91,6 @@ fun AuthDialog(
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold
                 )
-                Text(
-                    when (mode) {
-                        AuthMode.LOGIN -> "登录后可上传、下载云端图书并同步阅读进度"
-                        AuthMode.REGISTER -> "验证码会发送到你的邮箱"
-                        AuthMode.FORGOT -> "我们会向注册邮箱发送验证码"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
                 if (mode == AuthMode.LOGIN) {
                     OutlinedTextField(
                         value = account,
@@ -152,7 +142,7 @@ fun AuthDialog(
                                             authRepository.requestResetCode(email)
                                         }
                                     }.onSuccess {
-                                        notice = "验证码已发送，请查收邮箱（含垃圾箱）"
+                                        notice = "验证码已发送"
                                         cooldown = 60
                                         scope.launch {
                                             while (cooldown > 0) {
@@ -180,7 +170,7 @@ fun AuthDialog(
                     OutlinedTextField(
                         value = password,
                         onValueChange = { password = it },
-                        label = { Text(if (mode == AuthMode.REGISTER) "密码（至少 8 位）" else "新密码（至少 8 位）") },
+                        label = { Text(if (mode == AuthMode.REGISTER) "密码" else "新密码") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
@@ -218,7 +208,7 @@ fun AuthDialog(
                                 password = ""
                                 code = ""
                                 switchMode(AuthMode.LOGIN)
-                                notice = "密码已重置，请使用新密码登录"
+                                notice = "密码已重置"
                             }
                         }
                     },

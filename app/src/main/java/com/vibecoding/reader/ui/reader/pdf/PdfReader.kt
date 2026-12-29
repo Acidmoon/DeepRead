@@ -286,13 +286,6 @@ fun PdfReader(
                                 Text("输入密码")
                             }
                         }
-                        Spacer(Modifier.height(14.dp))
-                        Text(
-                            text = "轻点空白处呼出顶栏返回",
-                            color = fg.copy(alpha = 0.6f),
-                            style = MaterialTheme.typography.bodySmall,
-                            textAlign = TextAlign.Center
-                        )
                     }
                 }
             }
@@ -369,11 +362,12 @@ private fun PdfPasswordDialog(
                     enabled = !isVerifying,
                     isError = showError,
                     label = { Text("密码") },
-                    supportingText = {
-                        Text(
-                            if (showError) "密码不正确，请重试"
-                            else "解锁后将加密记住密码，下次打开自动解锁"
-                        )
+                    supportingText = if (showError) {
+                        {
+                            Text("密码不正确")
+                        }
+                    } else {
+                        null
                     },
                     visualTransformation = if (passwordVisible) {
                         VisualTransformation.None

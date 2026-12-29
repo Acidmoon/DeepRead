@@ -286,10 +286,10 @@ private fun ReaderNavHost(
 
 private fun formatExternalOpenError(e: Throwable): String {
     if (e is SecurityException) {
-        return "没有读取该文件的权限，请在来源应用中重新打开或改用应用内导入"
+        return "没有读取该文件的权限"
     }
     if (e is FileNotFoundException) {
-        return "找不到该文件，可能已被移动或删除"
+        return "文件不存在"
     }
     if (e is OutOfMemoryError) {
         return "文件过大，暂无法直接打开"
@@ -301,15 +301,15 @@ private fun formatExternalOpenError(e: Throwable): String {
     val lower = raw.lowercase()
     return when {
         "permission" in lower || "denied" in lower || "security" in lower ->
-            "没有读取该文件的权限，请改用应用内导入"
+            "没有读取该文件的权限"
         "not found" in lower || "enoent" in lower || "no such file" in lower ->
-            "找不到该文件，可能已被移动或删除"
+            "文件不存在"
         "unsupported" in lower || "format" in lower || "mime" in lower ->
-            "不支持该文件格式（支持 TXT / MD / EPUB / PDF / DOCX）"
+            "不支持该文件格式"
         "large" in lower || "limit" in lower || "too big" in lower || "out of memory" in lower ->
             "文件过大，暂无法直接打开"
         "space" in lower || "enospc" in lower ->
             "设备存储空间不足，无法打开该文件"
-        else -> "无法打开该文件，请确认文件完整且为支持的格式"
+        else -> "无法打开该文件"
     }
 }

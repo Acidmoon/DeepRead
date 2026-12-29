@@ -166,12 +166,6 @@ private fun PromptDialog(
                         }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "下载完成后将由系统提示你确认安装。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         },
         confirmButton = { TextButton(onClick = onConfirm) { Text("下载") } },
@@ -248,7 +242,7 @@ private fun ReadyDialog(offer: UpdateOffer, onInstall: () -> Unit, onDismiss: ()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("更新已就绪") },
-        text = { Text("新版本 $versionLabel 已下载完成。点击「安装」后，系统会弹出确认界面，不会静默安装。") },
+        text = { Text("新版本 $versionLabel 已下载完成") },
         confirmButton = { TextButton(onClick = onInstall) { Text("安装") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("稍后") } }
     )
@@ -266,9 +260,9 @@ private fun PermissionDialog(
         text = {
             Text(
                 if (deniedAfterReturn) {
-                    "尚未开启安装权限，无法安装更新。请在系统设置中允许本应用安装未知应用后再试。"
+                    "请在系统设置中允许本应用安装未知应用"
                 } else {
-                    "需要开启「安装未知应用」权限以完成更新。开启后返回应用即可继续安装。"
+                    "需要开启「安装未知应用」权限"
                 }
             )
         },
@@ -306,9 +300,9 @@ private fun InstallingDialog(
                 Spacer(Modifier.width(16.dp))
                 Text(
                     if (canReturn) {
-                        "如果系统安装界面未弹出或已关闭，可点击「重新安装」，或选择「稍后安装」。"
+                        "在系统安装界面完成安装"
                     } else {
-                        "正在将更新交给系统安装，请在弹出的系统界面中确认。"
+                        "正在准备安装…"
                     }
                 )
             }
