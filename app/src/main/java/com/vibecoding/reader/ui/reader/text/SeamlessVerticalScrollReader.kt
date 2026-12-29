@@ -33,7 +33,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -121,6 +120,12 @@ internal fun SeamlessVerticalScrollReader(
     var touchPaused by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val chapterByIndex = remember(chapters) { chapters.associateBy { it.index } }
+    val loadedText = remember(sections) {
+        buildString {
+            sections.forEach { chapter -> chapter.blocks.forEach { append(it.content) } }
+        }
+    }
+    val bodyFamily = rememberReaderFontFamily(settings.fontFamilyId, sample = loadedText)
     val items = remember(sections) {
         buildList {
             sections.forEach { chapter ->
@@ -375,7 +380,7 @@ internal fun SeamlessVerticalScrollReader(
                                 color = Color(settings.textColor),
                                 fontSize = settings.fontSizeSp.sp,
                                 lineHeight = (settings.fontSizeSp * settings.lineSpacingMultiplier).sp,
-                                fontFamily = FontFamily.Serif,
+                                fontFamily = bodyFamily,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }

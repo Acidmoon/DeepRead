@@ -1,6 +1,6 @@
 # Reader — Android 平板阅读器
 
-本地优先的 Android 平板阅读器（也适配手机），支持书架、书签、全文搜索，以及 TXT / Markdown / EPUB / DOCX / PDF。当前版本 26.12.28.1。
+本地优先的 Android 平板阅读器（也适配手机），支持书架、书签、全文搜索，以及 TXT / Markdown / EPUB / DOCX / PDF。当前版本 26.12.29.1。
 
 ## 功能
 
@@ -15,6 +15,7 @@
 - **虚拟合集**：把多本已入库的书（PDF / TXT 等）收成一条书架入口，不拼接、不覆盖、不删除源文件；目录按分卷嵌套，读完一本可进入字典序下一本；进度按整部合集计算；拆分后源书回到书架并保留各自进度与书签
 - **云端图书馆**：底部「图书馆」可浏览/搜索所有用户上传到 R2 的图书，登录后可上传（直接选文件或长按书架书籍上传）与下载；支持邮箱验证码注册、登录、忘记密码，并在登录后同步阅读进度；「我的」提供账号信息、版本更新与本地磨砂玻璃背景设置（背景图不上传服务器）
 - **阅读**：手势翻页与菜单、自动翻页、应用内亮度 / 护眼叠层、可拖动进度条、阅读不息屏、底部状态浮层（章节名与进度，可隐藏）
+- **正文字体**：除系统宋体外可选仓耳今楷、思源宋体；字体不打进 APK，选到时按需从 CDN 下载两档常用字子集（3500 常用字 / 8105 通用规范汉字表）并缓存到本地，缺字回退系统字体，设置里可清除缓存、联网可重新下载
 - **从其他应用打开**：处理 `ACTION_VIEW` / `onNewIntent`，已在书架的同一来源会直接打开，否则导入后再打开
 - **目录 / 书签 / 封面**：导入预生成，旧书自动补齐；加密 PDF 在解锁后补封面和目录
 - **同步预留**：`SyncPort` + `remoteId` / `updatedAt` 字段（尚未实现同步）
@@ -25,7 +26,7 @@
 - Android SDK（compileSdk / targetSdk 35，minSdk 26）
 - Gradle 8.10.2（仓库已包含 `gradlew` 包装脚本）
 - Kotlin 2.0.21，Android Gradle Plugin 8.7.2
-- Jetpack Compose，Room 2.6.1（数据库 `reader.db` version 9，schema 导出在 `app/schemas`）
+- Jetpack Compose，Room 2.6.1（数据库 `reader.db` version 10，schema 导出在 `app/schemas`）
 - 依赖注入为手写 `AppContainer`
 
 ## 构建
@@ -41,7 +42,7 @@
 
 release 包默认开启混淆。若未提供正式签名密钥，会使用 debug 签名以便本机安装，**这不是正式发布签名**。如需正式签名，在仓库根目录或 `app/` 下放置已被 git 忽略的 `key.properties`（`storeFile` / `storePassword` / `keyAlias` / `keyPassword`），不要把密钥提交进仓库。已经用 debug 签名安装过的包，换成新密钥后将无法覆盖升级。
 
-正式版支持从本仓库的 GitHub Releases 检查并安装更新（侧载分发）。详情见 [docs/github-release-updates.md](docs/github-release-updates.md)。当前 26.12.28.1 / versionCode 21 通过本仓库已发布的 GitHub Release（APK + `update.json`）检查更新。版本号格式固定为 `YY.MM.DD.N`，最后一段表示当天第几次发版。不要把 CI 里 debug 签名的 fallback 包当作更新资产。若以后上架 Google Play，不能使用本应用内自更新权限方案。检查更新需要设备能访问 GitHub。
+正式版支持从本仓库的 GitHub Releases 检查并安装更新（侧载分发）。详情见 [docs/github-release-updates.md](docs/github-release-updates.md)。当前 26.12.29.1 / versionCode 22 通过本仓库已发布的 GitHub Release（APK + `update.json`）检查更新。版本号格式固定为 `YY.MM.DD.N`，最后一段表示当天第几次发版。不要把 CI 里 debug 签名的 fallback 包当作更新资产。若以后上架 Google Play，不能使用本应用内自更新权限方案。检查更新需要设备能访问 GitHub。
 
 ## 单元测试
 

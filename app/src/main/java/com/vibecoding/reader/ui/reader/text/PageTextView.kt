@@ -1,6 +1,7 @@
 package com.vibecoding.reader.ui.reader.text
 
 import android.graphics.Canvas
+import android.graphics.Typeface
 import android.text.TextPaint
 import android.view.View
 import androidx.compose.runtime.Composable
@@ -21,10 +22,11 @@ fun PageTextView(
     fontSizePx: Float,
     lineSpacingMultiplier: Float,
     textColor: Color,
+    typeface: Typeface = Typeface.SERIF,
     modifier: Modifier = Modifier
 ) {
-    val paint = remember(fontSizePx, textColor) {
-        TextPaginator.createPaint(fontSizePx, textColor.toArgb())
+    val paint = remember(fontSizePx, textColor, typeface) {
+        TextPaginator.createPaint(fontSizePx, textColor.toArgb(), typeface)
     }
 
     AndroidView(

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -38,6 +39,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +59,10 @@ import com.vibecoding.reader.domain.model.DefaultThemePresets
 import com.vibecoding.reader.domain.model.PageTurnMode
 import com.vibecoding.reader.domain.model.ReadingSettings
 import com.vibecoding.reader.domain.reader.AutoPageTurn
+import com.vibecoding.reader.ui.reader.text.ReaderFont
+import com.vibecoding.reader.ui.reader.text.ReaderFontCatalog
+import com.vibecoding.reader.ui.reader.text.ReaderFontManager
+import com.vibecoding.reader.ui.reader.text.ReaderFontTier
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -155,6 +161,10 @@ private fun TextSettingsPanel(
                             Spacer(Modifier.height(8.dp))
                             EbookThemeSwatchRow(settings = settings, onChange = onChange)
                         }
+
+                        SettingsDivider()
+
+                        FontChoiceSection(settings = settings, onChange = onChange)
 
                         SettingsDivider()
 
@@ -273,6 +283,137 @@ private fun TextSettingsPanel(
                 }
                 else -> {
                     ReadingComfortCard(settings = settings, onChange = onChange)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FontChoiceSection(
+    settings: ReadingSettings,
+    onChange: (ReadingSettings) -> Unit
+) {
+    val fonts = ReaderFont.all
+    val current = ReaderFont.fromId(settings.fontFamilyId)
+    val states by ReaderFontManager.states.collectAsState()
+    val fontState = states[current]
+    val installedTier = fontState?.installedTier ?: 0
+    val downloadingProgress = if (fontState?.downloading == true) fontState.progress else null
+    val downloadError = fontState?.error
+
+    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "正文字体",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = current.label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        SegmentedChoiceRow(
+            options = fonts.map { it.label },
+            selectedIndex = fonts.indexOf(current).coerceAtLeast(0),
+            onSelect = { index ->
+                val next = fonts[index]
+                onChange(settings.copy(fontFamilyId = next.id))
+                if (next.downloadable) ReaderFontManager.ensure(next, ReaderFontTier.COMMON)
+            }
+        )
+        Spacer(Modifier.height(8.dp))
+
+        when {
+            !current.downloadable -> {
+                Text(
+                    text = current.hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            downloadingProgress != null -> {
+                Text(
+                    text = "正在下载字体 ${(downloadingProgress * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { downloadingProgress },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            downloadError != null -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "下载失败：$downloadError",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { ReaderFontManager.ensure(current, ReaderFontTier.COMMON) }) {
+                        Text("重试")
+                    }
+                }
+            }
+            installedTier > 0 -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = buildString {
+                            append("已下载 ")
+                            append(ReaderFontManager.formatBytes(ReaderFontManager.cacheSizeBytes(current)))
+                            append(if (installedTier >= ReaderFontTier.STANDARD) " · 通用规范汉字表" else " · 3500 常用字")
+                            append(" · 缺字回退系统字体")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = {
+                        ReaderFontManager.clear(current)
+                        if (settings.fontFamilyId == current.id) {
+                            onChange(settings.copy(fontFamilyId = ReaderFont.SYSTEM.id))
+                        }
+                    }) {
+                        Text("清除缓存")
+                    }
+                }
+            }
+            else -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "需下载约 ${
+                            ReaderFontManager.formatBytes(
+                                ReaderFontCatalog.downloadBytes(current, ReaderFontTier.COMMON)
+                            )
+                        }，可随时清除",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { ReaderFontManager.ensure(current, ReaderFontTier.COMMON) }) {
+                        Text("下载")
+                    }
                 }
             }
         }

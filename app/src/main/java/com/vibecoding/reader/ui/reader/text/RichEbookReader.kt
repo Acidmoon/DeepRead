@@ -167,6 +167,14 @@ private fun RichVertical(
     var isFingerDown by remember { mutableStateOf(false) }
     var touchPaused by remember { mutableStateOf(false) }
 
+    val bodyFamily = rememberReaderFontFamily(settings.fontFamilyId, sample = plainText)
+    val headingFamily = rememberReaderFontFamily(settings.fontFamilyId, weight = ReaderFontWeight.MEDIUM)
+    val headingWeight = if (ReaderFont.fromId(settings.fontFamilyId).downloadable) {
+        FontWeight.Medium
+    } else {
+        FontWeight.Bold
+    }
+
     LaunchedEffect(isFingerDown) {
         if (isFingerDown) {
             touchPaused = true
@@ -294,7 +302,14 @@ private fun RichVertical(
             }
     ) {
         itemsIndexed(blocks, key = { i, b -> "${b.charOffset}-$i-${b::class.simpleName}" }) { _, block ->
-            EbookBlockItem(block = block, settings = settings, textColor = textColor)
+            EbookBlockItem(
+                block = block,
+                settings = settings,
+                textColor = textColor,
+                bodyFamily = bodyFamily,
+                headingFamily = headingFamily,
+                headingWeight = headingWeight
+            )
         }
     }
 }
@@ -357,6 +372,7 @@ private fun RichHorizontal(
     val footer = with(density) { ReadingLayout.pageFooterHeight.roundToPx() }
     val bottomSafePx = with(density) { bottomSafeInset.roundToPx() }
     val fontPx = with(density) { settings.fontSizeSp.sp.toPx() }
+    val bodyTypeface = rememberReaderTypeface(settings.fontFamilyId, sample = plainText)
     val edgePx = with(density) { 24.dp.toPx() }
     val bandHeightPx = with(density) { 180.dp.toPx() }
 
@@ -367,6 +383,7 @@ private fun RichHorizontal(
         settings.lineSpacingMultiplier,
         settings.horizontalPaddingDp,
         settings.verticalPaddingDp,
+        bodyTypeface,
         bottomSafeInset
     ) {
         if (viewport.width <= 0 || viewport.height <= 0) return@LaunchedEffect
@@ -374,7 +391,7 @@ private fun RichHorizontal(
         val h = (viewport.height - vPad * 2 - footer - bottomSafePx).coerceAtLeast(1)
         val lineSpacing = settings.lineSpacingMultiplier
         pages = withContext(Dispatchers.Default) {
-            val localPaint = TextPaginator.createPaint(fontPx)
+            val localPaint = TextPaginator.createPaint(fontPx, typeface = bodyTypeface)
             buildRichPages(blocks, w, h, localPaint, lineSpacing)
         }
     }
@@ -397,6 +414,7 @@ private fun RichHorizontal(
                 plainTextLength = plainText.length,
                 settings = settings,
                 fontPx = fontPx,
+                typeface = bodyTypeface,
                 textColor = textColor,
                 bottomSafeInset = bottomSafeInset,
                 pauseAutoTurn = pauseAutoTurn,
@@ -418,6 +436,7 @@ private fun RichHorizontalPagerContent(
     plainTextLength: Int,
     settings: ReadingSettings,
     fontPx: Float,
+    typeface: Typeface,
     textColor: Color,
     bottomSafeInset: Dp,
     pauseAutoTurn: Boolean,
@@ -566,6 +585,7 @@ private fun RichHorizontalPagerContent(
                                 fontSizePx = fontPx,
                                 lineSpacingMultiplier = settings.lineSpacingMultiplier,
                                 textColor = textColor,
+                                typeface = typeface,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -624,10 +644,11 @@ private fun RichPageTextView(
     fontSizePx: Float,
     lineSpacingMultiplier: Float,
     textColor: Color,
+    typeface: Typeface = Typeface.SERIF,
     modifier: Modifier = Modifier
 ) {
-    val paint = remember(fontSizePx, textColor) {
-        TextPaginator.createPaint(fontSizePx, textColor.toArgb())
+    val paint = remember(fontSizePx, textColor, typeface) {
+        TextPaginator.createPaint(fontSizePx, textColor.toArgb(), typeface)
     }
 
     AndroidView(
@@ -705,7 +726,10 @@ private class RichPageRenderView(context: android.content.Context) : View(contex
 private fun EbookBlockItem(
     block: EbookBlock,
     settings: ReadingSettings,
-    textColor: Color
+    textColor: Color,
+    bodyFamily: FontFamily,
+    headingFamily: FontFamily,
+    headingWeight: FontWeight
 ) {
     when (block) {
         is EbookBlock.Heading -> {
@@ -719,8 +743,8 @@ private fun EbookBlockItem(
                 text = block.text,
                 color = textColor,
                 fontSize = size.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Serif,
+                fontWeight = headingWeight,
+                fontFamily = headingFamily,
                 lineHeight = (size * settings.lineSpacingMultiplier).sp,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -732,7 +756,7 @@ private fun EbookBlockItem(
                 text = block.text,
                 color = textColor,
                 fontSize = settings.fontSizeSp.sp,
-                fontFamily = FontFamily.Serif,
+                fontFamily = bodyFamily,
                 lineHeight = (settings.fontSizeSp * settings.lineSpacingMultiplier).sp,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -753,7 +777,7 @@ private fun EbookBlockItem(
                     text = marker,
                     color = textColor.copy(alpha = 0.85f),
                     fontSize = settings.fontSizeSp.sp,
-                    fontFamily = FontFamily.Serif,
+                    fontFamily = bodyFamily,
                     lineHeight = lineHeight,
                     style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                     modifier = Modifier
@@ -764,7 +788,7 @@ private fun EbookBlockItem(
                     text = body,
                     color = textColor,
                     fontSize = settings.fontSizeSp.sp,
-                    fontFamily = FontFamily.Serif,
+                    fontFamily = bodyFamily,
                     lineHeight = lineHeight,
                     modifier = Modifier.weight(1f)
                 )
@@ -789,7 +813,7 @@ private fun EbookBlockItem(
                     text = block.text,
                     color = textColor.copy(alpha = 0.86f),
                     fontSize = settings.fontSizeSp.sp,
-                    fontFamily = FontFamily.Serif,
+                    fontFamily = bodyFamily,
                     lineHeight = (settings.fontSizeSp * settings.lineSpacingMultiplier).sp,
                     modifier = Modifier
                         .weight(1f)

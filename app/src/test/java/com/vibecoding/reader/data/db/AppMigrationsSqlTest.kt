@@ -53,7 +53,7 @@ class AppMigrationsSqlTest {
                 listOf(
                     "pdfPageTurnMode", "pdfBackgroundColor", "screenDim",
                     "autoPageTurnEnabled", "autoPageIntervalSec", "autoScrollLinesPerSec",
-                    "pdfRightToLeft", "keepScreenOn", "showStatusOverlay"
+                    "pdfRightToLeft", "keepScreenOn", "showStatusOverlay", "fontFamilyId"
                 ).forEach { name ->
                     assertTrue("missing $name", cols.contains(name))
                 }
@@ -80,6 +80,6 @@ class AppMigrationsSqlTest {
         for (col in listOf("id", "title", "folderId", "pdfPassword", "localPath", "sourceUri", "collectionId")) {
             assertTrue("missing $col in exported v$version schema", text.contains("\"fieldPath\": \"$col\""))
         }
-        assertEquals(9, version)
+        assertEquals(10, version)
     }
 }

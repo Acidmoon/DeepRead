@@ -38,10 +38,14 @@ data class TextPageBreak(
  */
 object TextPaginator {
 
-    fun createPaint(fontSizePx: Float, textColor: Int = 0xFF000000.toInt()): TextPaint {
+    fun createPaint(
+        fontSizePx: Float,
+        textColor: Int = 0xFF000000.toInt(),
+        typeface: Typeface = Typeface.SERIF
+    ): TextPaint {
         return TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
             textSize = fontSizePx
-            typeface = Typeface.SERIF
+            this.typeface = typeface
             color = textColor
             isAntiAlias = true
         }

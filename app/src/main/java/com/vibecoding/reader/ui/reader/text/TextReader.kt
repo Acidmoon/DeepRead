@@ -48,7 +48,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -268,6 +267,7 @@ private fun PagedTextReader(
     var window by remember(totalLength) {
         mutableStateOf(memoryWindow(source) ?: WindowedText("", 0, 0, totalLength))
     }
+    val bodyTypeface = rememberReaderTypeface(settings.fontFamilyId, sample = window.text)
 
     var chapterIndex by remember { mutableIntStateOf(0) }
     var pageIndex by remember { mutableIntStateOf(0) }
@@ -287,6 +287,7 @@ private fun PagedTextReader(
         settings.lineSpacingMultiplier,
         settings.horizontalPaddingDp,
         settings.verticalPaddingDp,
+        bodyTypeface,
         bottomSafeInset
     ) { mutableMapOf<Int, List<TextPageBreak>>() }
     var dragAccum by remember { mutableFloatStateOf(0f) }
@@ -311,7 +312,7 @@ private fun PagedTextReader(
         val h = contentHeight()
         val lineSpacing = settings.lineSpacingMultiplier
         return withContext(Dispatchers.Default) {
-            val localPaint = TextPaginator.createPaint(fontPx)
+            val localPaint = TextPaginator.createPaint(fontPx, typeface = bodyTypeface)
             TextPaginator.paginateChapterWindow(
                 window = win,
                 chapterStart = ch.start,
@@ -422,6 +423,7 @@ private fun PagedTextReader(
         settings.lineSpacingMultiplier,
         settings.horizontalPaddingDp,
         settings.verticalPaddingDp,
+        bodyTypeface,
         bottomSafeInset
     ) {
         chapterLoadJob?.cancel()
@@ -588,6 +590,7 @@ private fun PagedTextReader(
                         fontSizePx = fontPx,
                         lineSpacingMultiplier = settings.lineSpacingMultiplier,
                         textColor = Color(settings.textColor),
+                        typeface = bodyTypeface,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
@@ -692,6 +695,7 @@ private fun VerticalScrollReader(
         TextPaginator.splitBlocksWindow(w, ch.start, ch.end)
     }
 
+    val legacyBodyFamily = rememberReaderFontFamily(settings.fontFamilyId, sample = window.text)
     val listState = rememberLazyListState()
     var pendingScrollOffset by remember {
         mutableIntStateOf(
@@ -851,7 +855,7 @@ private fun VerticalScrollReader(
                     color = Color(settings.textColor),
                     fontSize = settings.fontSizeSp.sp,
                     lineHeight = (settings.fontSizeSp * settings.lineSpacingMultiplier).sp,
-                    fontFamily = FontFamily.Serif,
+                    fontFamily = legacyBodyFamily,
                     modifier = Modifier.fillMaxWidth()
                 )
             }

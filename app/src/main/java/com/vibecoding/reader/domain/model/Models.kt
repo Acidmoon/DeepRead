@@ -215,6 +215,11 @@ data class ReadingSettings(
     val backgroundColor: Long = 0xFFF5F0E6,
     val textColor: Long = 0xFF1A1A1A,
     val fontSizeSp: Float = 20f,
+    /**
+     * 正文字体 id，见 [com.vibecoding.reader.ui.reader.text.ReaderFont]。
+     * "system" 为系统衬线字体，其余为按需下载的内置字体。
+     */
+    val fontFamilyId: String = "system",
     val lineSpacingMultiplier: Float = 1.6f,
     val pageTurnMode: PageTurnMode = PageTurnMode.VERTICAL,
     val horizontalPaddingDp: Float = 24f,

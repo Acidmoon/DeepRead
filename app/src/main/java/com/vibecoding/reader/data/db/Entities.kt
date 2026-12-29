@@ -160,12 +160,14 @@ data class ReadingSettingsEntity(
     val autoScrollLinesPerSec: Float = 1.2f,
     val pdfRightToLeft: Boolean = false,
     val keepScreenOn: Boolean = true,
-    val showStatusOverlay: Boolean = true
+    val showStatusOverlay: Boolean = true,
+    val fontFamilyId: String = "system"
 ) {
     fun toDomain(): ReadingSettings = ReadingSettings(
         backgroundColor = backgroundColor,
         textColor = textColor,
         fontSizeSp = fontSizeSp,
+        fontFamilyId = fontFamilyId,
         lineSpacingMultiplier = lineSpacingMultiplier,
         pageTurnMode = runCatching { PageTurnMode.valueOf(pageTurnMode) }
             .getOrDefault(PageTurnMode.BOTH),
@@ -201,7 +203,8 @@ data class ReadingSettingsEntity(
             autoScrollLinesPerSec = settings.autoScrollLinesPerSec,
             pdfRightToLeft = settings.pdfRightToLeft,
             keepScreenOn = settings.keepScreenOn,
-            showStatusOverlay = settings.showStatusOverlay
+            showStatusOverlay = settings.showStatusOverlay,
+            fontFamilyId = settings.fontFamilyId
         )
 
         fun default() = fromDomain(ReadingSettings())

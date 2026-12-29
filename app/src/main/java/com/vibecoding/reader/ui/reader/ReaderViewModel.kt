@@ -488,6 +488,7 @@ class ReaderViewModel(
             backgroundColor = defaults.backgroundColor,
             textColor = defaults.textColor,
             fontSizeSp = defaults.fontSizeSp,
+            fontFamilyId = defaults.fontFamilyId,
             lineSpacingMultiplier = defaults.lineSpacingMultiplier,
             pageTurnMode = defaults.pageTurnMode,
             horizontalPaddingDp = defaults.horizontalPaddingDp,
