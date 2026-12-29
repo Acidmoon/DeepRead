@@ -632,14 +632,7 @@ private fun RecentReadingContent(
                 modifier = Modifier.size(64.dp)
             )
             Spacer(Modifier.height(16.dp))
-            Text("还没有最近阅读", style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "暂无最近阅读",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
+            Text("暂无最近阅读", style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(24.dp))
             Button(onClick = onImportBook) {
                 Text("导入电子书")

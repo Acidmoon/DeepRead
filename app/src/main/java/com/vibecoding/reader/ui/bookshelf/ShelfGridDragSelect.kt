@@ -2,7 +2,6 @@ package com.vibecoding.reader.ui.bookshelf
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -142,26 +141,45 @@ internal fun Modifier.shelfGridSelectGestures(
     val latestOnActive = rememberUpdatedState(onDragActive)
     return this.pointerInput(gridState, session) {
         val longPressTimeout = viewConfiguration.longPressTimeoutMillis.toLong()
+        val touchSlop = viewConfiguration.touchSlop
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = true)
             if (down.isConsumed || gridState.isScrollInProgress) return@awaitEachGesture
-            var reachedSlop = false
-            var liftedBeforeTimeout = false
-            val timedOut = withTimeoutOrNull(longPressTimeout) {
-                val slop = awaitTouchSlopOrCancellation(down.id) { _, _ -> }
-                if (slop != null) {
-                    reachedSlop = true
-                } else {
-                    liftedBeforeTimeout = true
+            // 分别记录三种结局：抬手前没滑动 = 轻点；超过阈值或事件被滚动接管 = 滑动；
+            // 到长按超时仍按住 = 长按。
+            var released = false
+            var moved = false
+            var cancelled = false
+            val longPress = withTimeoutOrNull(longPressTimeout) {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id }
+                    when {
+                        change == null -> {
+                            cancelled = true
+                            return@withTimeoutOrNull
+                        }
+                        !change.pressed -> {
+                            released = true
+                            return@withTimeoutOrNull
+                        }
+                        change.isConsumed -> {
+                            cancelled = true
+                            return@withTimeoutOrNull
+                        }
+                        (change.position - down.position).getDistance() > touchSlop -> {
+                            moved = true
+                            return@withTimeoutOrNull
+                        }
+                    }
                 }
             }
-            if (timedOut != null) {
-                if (liftedBeforeTimeout && !gridState.isScrollInProgress) {
+            if (longPress != null) {
+                if (released && !cancelled && !moved && !gridState.isScrollInProgress) {
                     hitAt(gridState, down.position)?.let { latestOnTap.value(it) }
                 }
                 return@awaitEachGesture
             }
-            if (reachedSlop || liftedBeforeTimeout) return@awaitEachGesture
             val start = hitAt(gridState, down.position) ?: return@awaitEachGesture
             val currentCards = latestCards.value
             if (start !in currentCards.indices) return@awaitEachGesture
